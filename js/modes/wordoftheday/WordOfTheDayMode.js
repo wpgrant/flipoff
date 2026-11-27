@@ -1,9 +1,9 @@
 import { Mode } from '../Mode.js';
 
 // Word source:
-//   ./words-light.js — curated list with definitions (default)
-//   ./words.js       — generated list with definitions (see scripts/build-word-list.py)
-// To use the generated list, change the import below.
+//   ./words.js       — generated list with definitions (default)
+//   ./words-light.js — curated 30-word list with definitions
+// To use the curated list, change the import below.
 import { WORDS } from './words.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;

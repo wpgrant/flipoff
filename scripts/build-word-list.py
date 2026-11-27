@@ -21,7 +21,7 @@ Lookups are cached in a JSONL file, so a long run can be stopped and resumed.
 Examples:
     # Try 100 random words and inspect the result without touching words.js
     ./scripts/build-word-list.py --sample 100 --seed 42 \
-        --output js/modes/wordoftheday/words-preview.js
+        --output /tmp/words-preview.js
 
     # Generate the full list (skips words with no definition)
     ./scripts/build-word-list.py
@@ -47,7 +47,7 @@ DEFAULT_CACHE = "scripts/.dict-cache.jsonl"
 
 # Bump a source's version when its parsing logic changes; cached records from
 # older versions are looked up again. Misses are stable across parser changes.
-CACHE_VERSIONS = {"wn": 2, "gcide": 3}
+CACHE_VERSIONS = {"wn": 2, "gcide": 5}
 MISS_CACHE_VERSION = 2
 
 # WordNet sense markers: n = noun, v = verb, a/s = adjective, r = adverb.
@@ -88,8 +88,16 @@ GCIDE_POS_RE = re.compile(
 WORDNET_SENSE_RE = re.compile(r"^\s+([nvasr]) \d+: (.*)$")
 WORDNET_LATER_SENSE_RE = re.compile(r"^\s+(?:[nvasr] \d+:|\d+:)")
 CROSS_REF_RE = re.compile(
-    r"^(?:See(?:\s+also)?|Same as|Variant of)\s+(.+)$", re.IGNORECASE
+    r"^(?:See(?:\s+also)?|Same as|Variant of|Var(?:\.|iant)? of)\s+(.+)$",
+    re.IGNORECASE
 )
+
+# Single-label glosses left over from grammatical notes or GCIDE typos. These
+# are not useful definitions on their own.
+BAD_SHORT_DEFINITIONS = {
+    "imp", "eng", "obs", "dim", "fem", "pert", "of", "hier", "ant",
+    "n. 1", "& i", "?)", "pl", "var", "goth", "fr", "os", "l",
+}
 
 
 def normalize(word):
@@ -142,13 +150,26 @@ def cleanup_definition(text, max_length, keep_period=False):
     return text
 
 
+SENTENCE_ABBREVIATIONS = {
+    "var", "cf", "esp", "e.g", "i.e", "etc", "vs", "no", "pl", "sing",
+    "adj", "adv", "n", "v", "p", "pp", "st", "dr", "mr", "mrs", "fem",
+}
+
+
 def first_sentence(text):
-    """GCIDE often appends quotations after the definition; keep the first sentence."""
+    """GCIDE often appends quotations after the definition; keep the first
+    sentence, but don't stop on abbreviations like "Var." or "Cf."."""
     text = text.strip()
     if not text:
         return ""
-    parts = re.split(r"(?<=[.!?])\s+", text, maxsplit=1)
-    return parts[0]
+
+    for match in re.finditer(r"(?<=[.!?])\s+", text):
+        word = re.split(r"\s+", text[:match.start()])[-1]
+        if word.lower().rstrip(".") in SENTENCE_ABBREVIATIONS:
+            continue
+        return text[:match.start()]
+
+    return text
 
 
 def strip_leading_brackets(text):
@@ -220,31 +241,30 @@ def parse_wordnet(output, query, max_length):
     return {"partOfSpeech": pos, "definition": definition, "source": "wn"}
 
 
-def gcide_preamble_end(body):
-    """Offset of the first definition-indented line (five spaces)."""
-    offset = 0
-    for line in body.splitlines(keepends=True):
-        if line.startswith("     "):
-            return offset
-        offset += len(line)
-    return len(body)
+def find_gcide_definition(body):
+    """Return the offset where a GCIDE definition starts, or -1.
 
-
-def find_gcide_definition(text):
-    """Return the definition portion after a GCIDE headword block.
-
-    Headwords, alternate spellings, pronunciations, plural forms and etymology
-    can all wrap across lines. Definitions start on a five-space-indented line;
-    preamble lines at that indent begin with "{", "\\" or "[".
+    Headwords, alternate spellings, pronunciations, plural forms, part of
+    speech and etymology can all wrap across lines. A definition starts on a
+    five-space-indented line that is not one of those preamble fragments.
     """
     depth = 0
-    lines = text.splitlines(keepends=True)
+    offset = 0
 
-    for index, line in enumerate(lines):
-        if depth == 0 and line.startswith("     "):
+    for line in body.splitlines(keepends=True):
+        stripped = line.strip()
+        is_pos_fragment = bool(stripped) and GCIDE_POS_RE.fullmatch(stripped)
+
+        if not is_pos_fragment and depth == 0 and line.startswith("     "):
             first = line.lstrip()[:1]
-            if first not in ("{", "\\", "["):
-                return "".join(lines[index:])
+            if first not in ("{", "\\", "[", "&", "?"):
+                # A wrapped headword can put its POS and the start of the
+                # etymology on this line, as in "([...]), n. [LL. ...]" or
+                # "v.\n t. [L. ...]". Those are not definitions.
+                stripped_line = line.strip()
+                if (not GCIDE_POS_RE.search(line)
+                        and not re.match(r"^[ti]\.", stripped_line)):
+                    return offset
 
         for char in line:
             if char == "[":
@@ -252,7 +272,9 @@ def find_gcide_definition(text):
             elif char == "]" and depth:
                 depth -= 1
 
-    return ""
+        offset += len(line)
+
+    return -1
 
 
 def gcide_pos_label(matched):
@@ -277,24 +299,17 @@ def parse_gcide(output, query, max_length):
     if not body:
         return None
 
-    # The part of speech sits in the headword block, before the first
-    # definition-indented line. Fall back to a wider search if the headword
-    # wraps in an unusual way.
-    limit = gcide_preamble_end(body)
-    pos_match = GCIDE_POS_RE.search(body[:limit])
-    if pos_match is None:
-        pos_match = GCIDE_POS_RE.search(body)
+    # Locate the definition first, then read the headword block before it.
+    # This keeps wrapped headwords and multi-line etymology out of the result.
+    def_index = find_gcide_definition(body)
+    if def_index < 0:
+        return None
 
-    if pos_match:
-        pos = gcide_pos_label(pos_match.group(1))
-        head_part = body[:pos_match.start()]
-        rest = body[pos_match.end():]
-        rest = find_gcide_definition(rest)
-    else:
-        lines = body.splitlines()
-        head_part = lines[0] if lines else ""
-        rest = "\n".join(lines[1:])
-        pos = ""
+    head_part = body[:def_index]
+    rest = body[def_index:]
+
+    pos_match = GCIDE_POS_RE.search(head_part)
+    pos = gcide_pos_label(pos_match.group(1)) if pos_match else ""
 
     headword = head_part.strip().splitlines()[0] if head_part.strip() else ""
     headword = re.split(r"[\\,(\[]", headword, maxsplit=1)[0].strip()
@@ -312,6 +327,10 @@ def parse_gcide(output, query, max_length):
     rest = first_sentence(rest)
     definition = cleanup_definition(rest, max_length)
     if not definition:
+        return None
+    if definition.lower() in BAD_SHORT_DEFINITIONS:
+        return None
+    if len(definition) <= 1 or "\\" in definition or "|" in definition:
         return None
 
     return {"partOfSpeech": pos, "definition": definition, "source": "gcide"}
@@ -389,10 +408,14 @@ def lookup(word, databases, timeout, max_length, host=None, retries=2,
                 raise SystemExit(f"Unsupported database: {database}")
 
             if entry:
-                if database == "gcide" and depth > 0:
-                    resolved = resolve_gcide_reference(
-                        entry, word, timeout, max_length, host, retries, depth)
-                    if resolved:
+                if database == "gcide":
+                    if CROSS_REF_RE.match(entry["definition"]):
+                        resolved = (resolve_gcide_reference(
+                            entry, word, timeout, max_length, host, retries,
+                            depth) if depth > 0 else None)
+                        if not resolved:
+                            miss = True
+                            break
                         entry = {
                             "partOfSpeech": (entry["partOfSpeech"]
                                              or resolved["partOfSpeech"]),
@@ -447,6 +470,8 @@ def load_cache(path):
             else:
                 source = record.get("src", "")
                 if record.get("v", 0) < CACHE_VERSIONS.get(source, 999):
+                    continue
+                if record.get("d", "").lower() in BAD_SHORT_DEFINITIONS:
                     continue
             cache[record["w"]] = record
     return cache
