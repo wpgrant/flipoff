@@ -1,4 +1,9 @@
 import { Mode } from '../Mode.js';
+
+// Word source:
+//   ./words-light.js — curated list with definitions (default)
+//   ./words.js       — generated list with definitions (see scripts/build-word-list.py)
+// To use the generated list, change the import below.
 import { WORDS } from './words.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -14,15 +19,29 @@ function dayNumber(date = new Date()) {
   );
 }
 
+/**
+ * Deterministic, well-distributed index for a day. This avoids walking through
+ * a large alphabetical list in order (which would show the same letter for
+ * days on end).
+ */
+function pickIndex(day, length) {
+  return Math.abs(Math.imul(day, 2654435761)) % length;
+}
+
+/** The light list uses objects; the full list is a plain array of strings. */
+function normalizeEntry(entry) {
+  return typeof entry === 'string' ? { word: entry } : entry;
+}
+
 export class WordOfTheDayMode extends Mode {
   static id = 'wordoftheday';
   static label = 'Word of the Day';
-  static description = 'A dictionary-style word and definition for today';
+  static description = 'A dictionary-style word for today';
 
   constructor(context) {
     super(context);
     this._day = dayNumber();
-    this.index = this._day % WORDS.length;
+    this.index = pickIndex(this._day, WORDS.length);
     this._dayCheck = null;
 
     this.el = document.createElement('section');
@@ -49,6 +68,7 @@ export class WordOfTheDayMode extends Mode {
     this.yearEl = this.el.querySelector('.wotd-calendar-year');
     this.wordEl = this.el.querySelector('.wotd-word');
     this.posEl = this.el.querySelector('.wotd-pos');
+    this.ruleEl = this.el.querySelector('.wotd-rule');
     this.definitionEl = this.el.querySelector('.wotd-definition');
 
     this.container.appendChild(this.el);
@@ -107,12 +127,12 @@ export class WordOfTheDayMode extends Mode {
   }
 
   showToday() {
-    this.index = this._day % WORDS.length;
+    this.index = pickIndex(this._day, WORDS.length);
     this._render();
   }
 
   _render() {
-    const entry = WORDS[this.index];
+    const entry = normalizeEntry(WORDS[this.index]);
     const now = new Date();
     const month = MONTHS[now.getMonth()];
     const day = now.getDate();
@@ -124,7 +144,14 @@ export class WordOfTheDayMode extends Mode {
     this.calendarEl.setAttribute('aria-label', `${month} ${day}, ${year}`);
 
     this.wordEl.textContent = entry.word;
-    this.posEl.textContent = entry.partOfSpeech;
-    this.definitionEl.textContent = entry.definition;
+
+    const hasPartOfSpeech = Boolean(entry.partOfSpeech);
+    this.posEl.textContent = entry.partOfSpeech || '';
+    this.posEl.hidden = !hasPartOfSpeech;
+
+    const hasDefinition = Boolean(entry.definition);
+    this.ruleEl.hidden = !hasDefinition;
+    this.definitionEl.textContent = entry.definition || '';
+    this.definitionEl.hidden = !hasDefinition;
   }
 }
