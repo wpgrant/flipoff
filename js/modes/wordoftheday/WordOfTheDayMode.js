@@ -89,9 +89,15 @@ export class WordOfTheDayMode extends Mode {
         action: () => this.prev()
       },
       {
-        keys: ['t', 'T'],
+        keys: ['ArrowUp'],
+        label: 'Random word',
+        hint: '\u2191',
+        action: () => this.random()
+      },
+      {
+        keys: ['t', 'T', 'ArrowDown'],
         label: "Today's word",
-        hint: 'T',
+        hint: 'T / \u2193',
         action: () => this.showToday()
       }
     ];
@@ -123,6 +129,18 @@ export class WordOfTheDayMode extends Mode {
 
   prev() {
     this.index = (this.index - 1 + WORDS.length) % WORDS.length;
+    this._render();
+  }
+
+  random() {
+    if (WORDS.length <= 1) {
+      this._render();
+      return;
+    }
+
+    // Pick a different index without ever landing on the current one.
+    const offset = 1 + Math.floor(Math.random() * (WORDS.length - 1));
+    this.index = (this.index + offset) % WORDS.length;
     this._render();
   }
 

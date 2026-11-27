@@ -26,10 +26,18 @@ document.addEventListener('DOMContentLoaded', () => {
     shortcutsUI
   });
 
-  // Swipe right/left behave like Arrow Right/Arrow Left.
+  // Swipe left/right/up behaves like the corresponding arrow key.
+  const swipeKeys = {
+    left: 'ArrowLeft',
+    right: 'ArrowRight',
+    up: 'ArrowUp',
+    down: 'ArrowDown'
+  };
   new SwipeController({
-    onSwipe: (direction) =>
-      keyboard.press(direction === 'right' ? 'ArrowRight' : 'ArrowLeft')
+    onSwipe: (direction) => {
+      const key = swipeKeys[direction];
+      if (key) keyboard.press(key);
+    }
   });
 
   shortcutsUI.setGlobalShortcuts(keyboard.globalShortcuts);

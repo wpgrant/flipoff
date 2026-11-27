@@ -1,6 +1,7 @@
 /**
- * Turns horizontal touch swipes into navigation actions.
- * A swipe right behaves like Arrow Right; a swipe left like Arrow Left.
+ * Turns touch swipes into direction callbacks: 'left', 'right', 'up', 'down'.
+ * Horizontal and vertical gestures are both supported; diagonal gestures that
+ * are not clearly one or the other are ignored.
  */
 export class SwipeController {
   constructor({ onSwipe, target = document, threshold = 50, dominance = 1.5 } = {}) {
@@ -49,12 +50,20 @@ export class SwipeController {
 
     const dx = touch.clientX - startX;
     const dy = touch.clientY - startY;
+    const absX = Math.abs(dx);
+    const absY = Math.abs(dy);
 
-    if (Math.abs(dx) < this.threshold) return;
-    if (Math.abs(dx) < Math.abs(dy) * this.dominance) return;
+    if (Math.max(absX, absY) < this.threshold) return;
 
-    if (this.onSwipe) {
-      this.onSwipe(dx > 0 ? 'right' : 'left');
+    let direction = null;
+    if (absX >= absY * this.dominance) {
+      direction = dx > 0 ? 'right' : 'left';
+    } else if (absY >= absX * this.dominance) {
+      direction = dy < 0 ? 'up' : 'down';
+    }
+
+    if (direction && this.onSwipe) {
+      this.onSwipe(direction);
     }
   }
 

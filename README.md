@@ -63,7 +63,8 @@ headword, part of speech, and definition. The default word list contains over
 |-----|--------|
 | `Arrow Right` | Next word |
 | `Arrow Left` | Previous word |
-| `T` | Jump back to today's word |
+| `Arrow Up` | Random word |
+| `Arrow Down` / `T` | Today's word |
 
 ## Keyboard Shortcuts
 
@@ -81,9 +82,9 @@ the global shortcuts. Mode-specific shortcuts live with their mode, so the panel
 only lists what is currently available. Every row in the panel is a button, so
 you can click or tap it to run that action.
 
-On touch screens, swiping right or left behaves like `Arrow Right` or
-`Arrow Left`, moving to the next or previous item in modes that support arrow
-navigation.
+On touch screens, swipes behave like the arrow keys: left/right move between
+items, up picks a random word in Word of the Day, and down returns to today's
+word.
 
 ## File Structure
 

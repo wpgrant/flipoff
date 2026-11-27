@@ -119,12 +119,19 @@ export class ShortcutsUI {
       this.shortcutsPanel.appendChild(group);
     }
 
-    const hasArrowNavigation = ['ArrowLeft', 'ArrowRight'].every((key) =>
-      modeShortcuts.some((shortcut) => shortcut.keys.includes(key)));
+    const swipeSymbols = [
+      ['ArrowLeft', '\u2190'],
+      ['ArrowRight', '\u2192'],
+      ['ArrowUp', '\u2191'],
+      ['ArrowDown', '\u2193']
+    ]
+      .filter(([key]) =>
+        modeShortcuts.some((shortcut) => shortcut.keys.includes(key)))
+      .map(([, symbol]) => symbol);
 
-    if (hasArrowNavigation) {
+    if (swipeSymbols.length) {
       const footer = el('div', 'panel-footer');
-      footer.textContent = 'Swipe left / right to navigate';
+      footer.textContent = `Swipe ${swipeSymbols.join(' ')} to use these actions`;
       this.shortcutsPanel.appendChild(footer);
     }
   }
