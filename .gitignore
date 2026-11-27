@@ -1,2 +1,5 @@
 .DS_Store
 scripts/.dict-cache.jsonl
+__pycache__/
+*.py[cod]
+*$py.class
