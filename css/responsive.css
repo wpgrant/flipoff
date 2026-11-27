@@ -119,8 +119,30 @@
     display: none;
   }
 
+  .hint-cluster {
+    left: 10px;
+    bottom: 8px;
+    gap: 6px;
+  }
+
   .keyboard-hint {
     display: none;
+  }
+
+  .mode-hint {
+    height: 24px;
+    padding: 0 9px;
+    gap: 5px;
+  }
+
+  .mode-hint-value {
+    max-width: 110px;
+    font-size: 10px;
+  }
+
+  .hint-panel {
+    left: 10px;
+    bottom: 40px;
   }
 }
 

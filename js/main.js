@@ -1,14 +1,34 @@
-import { Board } from './Board.js';
-import { SoundEngine } from './SoundEngine.js';
-import { MessageRotator } from './MessageRotator.js';
-import { KeyboardController } from './KeyboardController.js';
+import { Board } from './core/Board.js';
+import { SoundEngine } from './core/SoundEngine.js';
+import { ModeManager } from './core/ModeManager.js';
+import { KeyboardController } from './core/KeyboardController.js';
+import { ShortcutsUI } from './core/ShortcutsUI.js';
+import { MODES } from './modes/index.js';
 
 document.addEventListener('DOMContentLoaded', () => {
   const boardContainer = document.getElementById('board-container');
+  if (!boardContainer) return;
+
   const soundEngine = new SoundEngine();
   const board = new Board(boardContainer, soundEngine);
-  const rotator = new MessageRotator(board);
-  const keyboard = new KeyboardController(rotator, soundEngine);
+  const shortcutsUI = new ShortcutsUI(board.boardEl);
+
+  const modeManager = new ModeManager({
+    board,
+    soundEngine,
+    onChange: (mode) => shortcutsUI.update(mode, modeManager.list())
+  });
+
+  MODES.forEach((ModeClass) => modeManager.register(ModeClass));
+
+  const keyboard = new KeyboardController({
+    modeManager,
+    soundEngine,
+    shortcutsUI
+  });
+
+  shortcutsUI.setGlobalShortcuts(keyboard.globalShortcuts);
+  shortcutsUI.onModeSelect = (id) => modeManager.start(id);
 
   // Initialize audio on first user interaction (browser autoplay policy)
   let audioInitialized = false;
@@ -23,30 +43,10 @@ document.addEventListener('DOMContentLoaded', () => {
   document.addEventListener('click', initAudio);
   document.addEventListener('keydown', initAudio);
 
-  // Start message rotation
-  rotator.start();
+  // Keep a body class in sync so CSS can react to native fullscreen.
+  document.addEventListener('fullscreenchange', () => {
+    document.body.classList.toggle('fullscreen-active', Boolean(document.fullscreenElement));
+  });
 
-  // Volume toggle button in header
-  const volumeBtn = document.getElementById('volume-btn');
-  if (volumeBtn) {
-    volumeBtn.classList.toggle('muted', soundEngine.muted);
-    volumeBtn.addEventListener('click', () => {
-      initAudio();
-      const muted = soundEngine.toggleMute();
-      volumeBtn.classList.toggle('muted', muted);
-    });
-  }
-
-  // "Get Early Access" button: scroll to board and go fullscreen
-  const ctaBtn = document.getElementById('cta-btn');
-  if (ctaBtn) {
-    ctaBtn.addEventListener('click', (e) => {
-      e.preventDefault();
-      initAudio();
-      boardContainer.scrollIntoView({ behavior: 'smooth' });
-      setTimeout(() => {
-        document.documentElement.requestFullscreen().catch(() => {});
-      }, 400);
-    });
-  }
+  modeManager.start(modeManager.restore());
 });

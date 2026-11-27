@@ -1,8 +1,8 @@
 import { Tile } from './Tile.js';
 import {
-  GRID_COLS, GRID_ROWS, STAGGER_DELAY, SCRAMBLE_DURATION,
+  GRID_COLS, GRID_ROWS, STAGGER_DELAY,
   TOTAL_TRANSITION, ACCENT_COLORS
-} from './constants.js';
+} from './config.js';
 
 export class Board {
   constructor(containerEl, soundEngine) {
@@ -13,6 +13,7 @@ export class Board {
     this.tiles = [];
     this.currentGrid = [];
     this.accentIndex = 0;
+    this._transitionTimer = null;
 
     // Build board DOM
     this.boardEl = document.createElement('div');
@@ -48,29 +49,6 @@ export class Board {
     this.rightBar = this._createAccentBar('accent-bar-right');
     this.boardEl.appendChild(this.rightBar);
 
-    // Keyboard hint icon (bottom-left)
-    const hint = document.createElement('div');
-    hint.className = 'keyboard-hint';
-    hint.textContent = 'N';
-    hint.title = 'Keyboard shortcuts';
-    hint.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const overlay = this.boardEl.querySelector('.shortcuts-overlay');
-      if (overlay) overlay.classList.toggle('visible');
-    });
-    this.boardEl.appendChild(hint);
-
-    // Shortcuts overlay
-    const overlay = document.createElement('div');
-    overlay.className = 'shortcuts-overlay';
-    overlay.innerHTML = `
-      <div><span>Next message</span><kbd>Enter</kbd></div>
-      <div><span>Previous</span><kbd>\u2190</kbd></div>
-      <div><span>Fullscreen</span><kbd>F</kbd></div>
-      <div><span>Mute</span><kbd>M</kbd></div>
-    `;
-    this.boardEl.appendChild(overlay);
-
     containerEl.appendChild(this.boardEl);
     this._updateAccentColors();
   }
@@ -93,6 +71,25 @@ export class Board {
     segments.forEach(seg => {
       seg.style.backgroundColor = color;
     });
+  }
+
+  /** Instantly clear the board, cancelling any in-flight animations. */
+  reset() {
+    if (this._transitionTimer) {
+      clearTimeout(this._transitionTimer);
+      this._transitionTimer = null;
+    }
+    this.isTransitioning = false;
+
+    for (let r = 0; r < this.rows; r++) {
+      for (let c = 0; c < this.cols; c++) {
+        this.tiles[r][c].reset();
+        this.currentGrid[r][c] = ' ';
+      }
+    }
+
+    this.accentIndex = 0;
+    this._updateAccentColors();
   }
 
   displayMessage(lines) {
@@ -131,7 +128,8 @@ export class Board {
     this.currentGrid = newGrid;
 
     // Clear transitioning flag after animation completes
-    setTimeout(() => {
+    this._transitionTimer = setTimeout(() => {
+      this._transitionTimer = null;
       this.isTransitioning = false;
     }, TOTAL_TRANSITION + 200);
   }
@@ -139,7 +137,7 @@ export class Board {
   _formatToGrid(lines) {
     const grid = [];
     for (let r = 0; r < this.rows; r++) {
-      const line = (lines[r] || '').toUpperCase();
+      const line = (lines[r] || '').toUpperCase().slice(0, this.cols);
       const padTotal = this.cols - line.length;
       const padLeft = Math.max(0, Math.floor(padTotal / 2));
       const padded = ' '.repeat(padLeft) + line + ' '.repeat(Math.max(0, this.cols - padLeft - line.length));

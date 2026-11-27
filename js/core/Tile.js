@@ -1,4 +1,4 @@
-import { CHARSET, SCRAMBLE_COLORS, SCRAMBLE_DURATION, FLIP_DURATION } from './constants.js';
+import { CHARSET, SCRAMBLE_COLORS, SCRAMBLE_DURATION, FLIP_DURATION } from './config.js';
 
 export class Tile {
   constructor(row, col) {
@@ -6,7 +6,7 @@ export class Tile {
     this.col = col;
     this.currentChar = ' ';
     this.isAnimating = false;
-    this._scrambleTimer = null;
+    this._timers = new Set();
 
     // Build DOM
     this.el = document.createElement('div');
@@ -30,6 +30,29 @@ export class Tile {
     this.el.appendChild(this.innerEl);
   }
 
+  _setTimeout(fn, ms) {
+    const id = setTimeout(() => {
+      this._timers.delete(id);
+      fn();
+    }, ms);
+    this._timers.add(id);
+    return id;
+  }
+
+  _setInterval(fn, ms) {
+    const id = setInterval(fn, ms);
+    this._timers.add(id);
+    return id;
+  }
+
+  _clearTimers() {
+    for (const id of this._timers) {
+      clearTimeout(id);
+      clearInterval(id);
+    }
+    this._timers.clear();
+  }
+
   setChar(char) {
     this.currentChar = char;
     this.frontSpan.textContent = char === ' ' ? '' : char;
@@ -37,23 +60,32 @@ export class Tile {
     this.frontEl.style.backgroundColor = '';
   }
 
+  /** Stop all animation and show a blank tile immediately. */
+  reset() {
+    this._clearTimers();
+    this.isAnimating = false;
+    this.el.classList.remove('scrambling');
+    this.innerEl.style.transition = '';
+    this.innerEl.style.transform = '';
+    this.frontSpan.style.color = '';
+    this.frontEl.style.backgroundColor = '';
+    this.setChar(' ');
+  }
+
   scrambleTo(targetChar, delay) {
     if (targetChar === this.currentChar) return;
 
     // Cancel any in-progress animation
-    if (this._scrambleTimer) {
-      clearInterval(this._scrambleTimer);
-      this._scrambleTimer = null;
-    }
+    this._clearTimers();
     this.isAnimating = true;
 
-    setTimeout(() => {
+    this._setTimeout(() => {
       this.el.classList.add('scrambling');
       let scrambleCount = 0;
       const scrambleInterval = 100;
       const maxScrambles = Math.ceil(SCRAMBLE_DURATION / scrambleInterval);
 
-      this._scrambleTimer = setInterval(() => {
+      const intervalId = this._setInterval(() => {
         // Random character
         const randChar = CHARSET[Math.floor(Math.random() * CHARSET.length)];
         this.frontSpan.textContent = randChar === ' ' ? '' : randChar;
@@ -72,8 +104,8 @@ export class Tile {
         scrambleCount++;
 
         if (scrambleCount >= maxScrambles) {
-          clearInterval(this._scrambleTimer);
-          this._scrambleTimer = null;
+          clearInterval(intervalId);
+          this._timers.delete(intervalId);
 
           // Reset colors
           this.frontEl.style.backgroundColor = '';
@@ -87,9 +119,9 @@ export class Tile {
           this.innerEl.style.transition = `transform ${FLIP_DURATION}ms ease-in-out`;
           this.innerEl.style.transform = 'perspective(400px) rotateX(-8deg)';
 
-          setTimeout(() => {
+          this._setTimeout(() => {
             this.innerEl.style.transform = '';
-            setTimeout(() => {
+            this._setTimeout(() => {
               this.innerEl.style.transition = '';
               this.el.classList.remove('scrambling');
               this.currentChar = targetChar;
