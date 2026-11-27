@@ -25,9 +25,9 @@ export class KeyboardController {
         action: () => this._toggleMute()
       },
       {
-        keys: ['h', 'H', '?'],
+        keys: ['k', 'K'],
         label: 'Keyboard shortcuts',
-        hint: 'H',
+        hint: 'K',
         action: () => this.shortcutsUI.toggleShortcuts()
       },
       {

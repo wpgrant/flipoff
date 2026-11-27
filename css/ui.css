@@ -1,6 +1,6 @@
 /* Bottom-left controls: keyboard help + mode picker */
 .hint-cluster {
-  position: absolute;
+  position: fixed;
   bottom: 12px;
   left: 16px;
   display: flex;
@@ -28,7 +28,8 @@
   outline-offset: 2px;
 }
 
-.keyboard-hint {
+.keyboard-hint,
+.mode-hint {
   width: 28px;
   height: 28px;
   border-radius: 50%;
@@ -39,38 +40,10 @@
   font-weight: 700;
 }
 
-.mode-hint {
-  height: 28px;
-  padding: 0 12px;
-  border-radius: 14px;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.mode-hint-label {
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  opacity: 0.55;
-}
-
-.mode-hint-value {
-  max-width: 150px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  color: rgba(255, 255, 255, 0.78);
-}
-
 /* Panels that open above the controls */
 .hint-panel {
   display: none;
-  position: absolute;
+  position: fixed;
   bottom: 48px;
   left: 16px;
   min-width: 220px;
@@ -170,6 +143,15 @@
 .mode-option-desc {
   font-size: 11px;
   color: rgba(255, 255, 255, 0.45);
+}
+
+.panel-footer {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.35);
 }
 
 /* Status toast */

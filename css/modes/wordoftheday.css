@@ -1,0 +1,164 @@
+/* Word of the Day — dictionary/calendar style, intentionally different from
+   the split-flap board. */
+.wotd {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(28px, 5vw, 80px);
+  padding: clamp(24px, 6vw, 96px);
+  background:
+    radial-gradient(circle at 50% 35%, rgba(255, 255, 255, 0.05), transparent 60%),
+    #111;
+  color: #f4efe3;
+  font-family: Georgia, 'Times New Roman', serif;
+  animation: wotd-enter 0.6s ease both;
+}
+
+@keyframes wotd-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Calendar block */
+.wotd-calendar {
+  flex: 0 0 auto;
+  width: clamp(104px, 12vw, 170px);
+  border: 1px solid rgba(244, 239, 227, 0.18);
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+  text-align: center;
+}
+
+.wotd-calendar-month {
+  background: #b23a2b;
+  color: #fff6ea;
+  font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  font-size: clamp(11px, 1.1vw, 17px);
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  padding: 0.6em 0 0.5em;
+}
+
+.wotd-calendar-day {
+  background: #f4efe3;
+  color: #171512;
+  font-size: clamp(44px, 6vw, 84px);
+  font-weight: 700;
+  line-height: 0.95;
+  padding: 0.1em 0 0.14em;
+  font-variant-numeric: tabular-nums;
+}
+
+.wotd-calendar-year {
+  background: #e7dfcf;
+  color: #6c6252;
+  font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  font-size: clamp(10px, 1vw, 15px);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  padding: 0.55em 0;
+}
+
+/* Word and definition */
+.wotd-content {
+  min-width: 0;
+  max-width: min(880px, 68vw);
+}
+
+.wotd-kicker {
+  font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  font-size: clamp(10px, 1vw, 14px);
+  font-weight: 700;
+  letter-spacing: 0.38em;
+  text-transform: uppercase;
+  color: #b9a88d;
+  margin-bottom: clamp(8px, 1.4vh, 18px);
+}
+
+.wotd-word {
+  margin: 0;
+  font-size: clamp(3rem, 8vw, 8.5rem);
+  font-weight: 700;
+  line-height: 0.92;
+  letter-spacing: 0.015em;
+  text-transform: uppercase;
+  color: #fbf7ec;
+  overflow-wrap: anywhere;
+}
+
+.wotd-pos {
+  margin-top: clamp(8px, 1.2vh, 16px);
+  font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  font-size: clamp(11px, 1.1vw, 16px);
+  font-weight: 700;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: #c14a37;
+}
+
+.wotd-rule {
+  width: clamp(48px, 8vw, 110px);
+  height: 1px;
+  background: rgba(244, 239, 227, 0.25);
+  margin: clamp(14px, 2.5vh, 28px) 0;
+}
+
+.wotd-definition {
+  margin: 0;
+  max-width: 24em;
+  font-size: clamp(1.05rem, 2vw, 2rem);
+  line-height: 1.45;
+  color: #d9d0bf;
+}
+
+@media (max-width: 760px) {
+  .wotd {
+    flex-direction: column;
+    gap: clamp(18px, 4vh, 32px);
+    padding: 24px;
+    text-align: center;
+  }
+
+  .wotd-calendar {
+    width: 84px;
+  }
+
+  .wotd-content {
+    max-width: 100%;
+  }
+
+  .wotd-rule {
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  .wotd-definition {
+    margin: 0 auto;
+  }
+}
+
+@media (max-height: 620px) {
+  .wotd {
+    gap: 24px;
+    padding: 20px 32px;
+  }
+
+  .wotd-calendar {
+    width: 90px;
+  }
+
+  .wotd-word {
+    font-size: clamp(2.4rem, 7vw, 5rem);
+  }
+}

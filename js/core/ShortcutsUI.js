@@ -12,8 +12,7 @@ function el(tag, className) {
  * The hint stays in the same place for every mode; only its contents change.
  */
 export class ShortcutsUI {
-  constructor(boardEl) {
-    this.boardEl = boardEl;
+  constructor() {
     this.mode = null;
     this.modes = [];
     this.globalShortcuts = [];
@@ -68,21 +67,16 @@ export class ShortcutsUI {
 
     this.keyboardBtn = el('button', 'hint-btn keyboard-hint');
     this.keyboardBtn.type = 'button';
-    this.keyboardBtn.textContent = '?';
-    this.keyboardBtn.title = 'Keyboard shortcuts';
+    this.keyboardBtn.textContent = 'K';
+    this.keyboardBtn.title = 'Keyboard shortcuts (K)';
     this.keyboardBtn.setAttribute('aria-label', 'Keyboard shortcuts');
     this.keyboardBtn.addEventListener('click', () => this.toggleShortcuts());
 
     this.modeBtn = el('button', 'hint-btn mode-hint');
     this.modeBtn.type = 'button';
+    this.modeBtn.textContent = 'M';
     this.modeBtn.title = 'Change mode';
     this.modeBtn.setAttribute('aria-label', 'Change mode');
-
-    const modeLabel = el('span', 'mode-hint-label');
-    modeLabel.textContent = 'Mode';
-    this.modeValue = el('span', 'mode-hint-value');
-    this.modeValue.textContent = '\u2026';
-    this.modeBtn.append(modeLabel, this.modeValue);
     this.modeBtn.addEventListener('click', () => this.toggleModes());
 
     this.cluster.append(this.keyboardBtn, this.modeBtn);
@@ -90,11 +84,13 @@ export class ShortcutsUI {
     this.shortcutsPanel = el('div', 'hint-panel shortcuts-panel');
     this.modesPanel = el('div', 'hint-panel mode-panel');
 
-    this.boardEl.append(this.cluster, this.shortcutsPanel, this.modesPanel);
+    document.body.append(this.cluster, this.shortcutsPanel, this.modesPanel);
   }
 
   _updateModeButton() {
-    if (this.mode) this.modeValue.textContent = this.mode.label;
+    if (!this.mode) return;
+    this.modeBtn.title = `Change mode (current: ${this.mode.label})`;
+    this.modeBtn.setAttribute('aria-label', `Change mode, current mode ${this.mode.label}`);
   }
 
   _renderShortcuts() {
@@ -138,13 +134,14 @@ export class ShortcutsUI {
     this.modesPanel.replaceChildren();
 
     const title = el('div', 'panel-title');
-    title.textContent = 'Mode';
+    title.textContent = 'Display Mode';
     this.modesPanel.appendChild(title);
 
     this.modes.forEach((mode) => {
       const isActive = this.mode && mode.id === this.mode.id;
       const button = el('button', `mode-option${isActive ? ' active' : ''}`);
       button.type = 'button';
+      if (isActive) button.setAttribute('aria-current', 'true');
 
       const name = el('span', 'mode-option-name');
       name.textContent = mode.label;
@@ -163,5 +160,9 @@ export class ShortcutsUI {
 
       this.modesPanel.appendChild(button);
     });
+
+    const footer = el('div', 'panel-footer');
+    footer.textContent = 'Press K for keyboard shortcuts';
+    this.modesPanel.appendChild(footer);
   }
 }

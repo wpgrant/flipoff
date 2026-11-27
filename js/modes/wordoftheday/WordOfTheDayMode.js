@@ -1,9 +1,11 @@
 import { Mode } from '../Mode.js';
 import { WORDS } from './words.js';
-import { wrapLines } from '../../core/wrap.js';
-import { GRID_COLS } from '../../core/config.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'
+];
 
 /** Stable day number based on the local calendar date. */
 function dayNumber(date = new Date()) {
@@ -15,13 +17,41 @@ function dayNumber(date = new Date()) {
 export class WordOfTheDayMode extends Mode {
   static id = 'wordoftheday';
   static label = 'Word of the Day';
-  static description = 'A new word and definition each day';
+  static description = 'A dictionary-style word and definition for today';
 
   constructor(context) {
     super(context);
     this._day = dayNumber();
     this.index = this._day % WORDS.length;
     this._dayCheck = null;
+
+    this.el = document.createElement('section');
+    this.el.className = 'wotd';
+    this.el.setAttribute('aria-label', 'Word of the day');
+    this.el.innerHTML = `
+      <div class="wotd-calendar">
+        <div class="wotd-calendar-month"></div>
+        <div class="wotd-calendar-day"></div>
+        <div class="wotd-calendar-year"></div>
+      </div>
+      <div class="wotd-content">
+        <div class="wotd-kicker">Word of the Day</div>
+        <h1 class="wotd-word"></h1>
+        <div class="wotd-pos"></div>
+        <div class="wotd-rule"></div>
+        <p class="wotd-definition"></p>
+      </div>
+    `;
+
+    this.calendarEl = this.el.querySelector('.wotd-calendar');
+    this.monthEl = this.el.querySelector('.wotd-calendar-month');
+    this.dayEl = this.el.querySelector('.wotd-calendar-day');
+    this.yearEl = this.el.querySelector('.wotd-calendar-year');
+    this.wordEl = this.el.querySelector('.wotd-word');
+    this.posEl = this.el.querySelector('.wotd-pos');
+    this.definitionEl = this.el.querySelector('.wotd-definition');
+
+    this.container.appendChild(this.el);
   }
 
   get shortcuts() {
@@ -83,17 +113,18 @@ export class WordOfTheDayMode extends Mode {
 
   _render() {
     const entry = WORDS[this.index];
-    const definition = wrapLines(entry.definition, GRID_COLS, 3);
+    const now = new Date();
+    const month = MONTHS[now.getMonth()];
+    const day = now.getDate();
+    const year = now.getFullYear();
 
-    const lines = [
-      '',
-      entry.word,
-      `- ${entry.partOfSpeech} -`,
-      ...definition
-    ];
+    this.monthEl.textContent = month;
+    this.dayEl.textContent = String(day);
+    this.yearEl.textContent = String(year);
+    this.calendarEl.setAttribute('aria-label', `${month} ${day}, ${year}`);
 
-    while (lines.length < 6) lines.push('');
-
-    this.board.displayMessage(lines);
+    this.wordEl.textContent = entry.word;
+    this.posEl.textContent = entry.partOfSpeech;
+    this.definitionEl.textContent = entry.definition;
   }
 }

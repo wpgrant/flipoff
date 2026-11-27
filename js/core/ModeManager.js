@@ -2,11 +2,12 @@ const STORAGE_KEY = 'flipoff.mode';
 
 /**
  * Owns the registered modes and the currently active one.
- * Switching modes stops the old mode, clears the board, and starts the new one.
+ * Switching modes stops the old mode, clears the board area, and starts the
+ * new mode in a fresh container.
  */
 export class ModeManager {
-  constructor({ board, soundEngine, onChange }) {
-    this.board = board;
+  constructor({ container, soundEngine, onChange }) {
+    this.container = container;
     this.soundEngine = soundEngine;
     this.onChange = onChange;
     this.modes = new Map();
@@ -41,10 +42,10 @@ export class ModeManager {
       this.active = null;
     }
 
-    this.board.reset();
+    this.container.replaceChildren();
     this.activeId = id;
     this.active = new ModeClass({
-      board: this.board,
+      container: this.container,
       soundEngine: this.soundEngine
     });
     this.active.start();

@@ -1,4 +1,5 @@
 import { Mode } from '../Mode.js';
+import { Board } from '../../core/Board.js';
 import { QUOTES } from './quotes.js';
 
 const MESSAGE_INTERVAL = 5 * 60 * 1000;
@@ -10,6 +11,7 @@ export class FlipboardMode extends Mode {
 
   constructor(context) {
     super(context);
+    this.board = new Board(this.container, this.soundEngine);
     this.messages = QUOTES;
     this.currentIndex = -1;
     this._timer = null;
@@ -38,6 +40,7 @@ export class FlipboardMode extends Mode {
 
   stop() {
     this._clearTimer();
+    if (this.board) this.board.reset();
   }
 
   next() {

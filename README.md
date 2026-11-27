@@ -1,33 +1,32 @@
-# FlipOff.
+# FlipOff. — Modes Edition
 
-**Turn any TV into a retro split-flap display.** The classic flip-board look, without the $3,500 hardware. And it's free.
+A fork of the original **FlipOff** split-flap display that adds a mode system.
+The classic flip-board is still here, joined by a dictionary-style Word of the
+Day view.
+
+The original project README is preserved in [`README-orig.md`](README-orig.md).
 
 ![FlipOff Screenshot](screenshot.png)
 
-## What is this?
+## About This Fork
 
-FlipOff is a free, open-source web app that emulates a classic mechanical split-flap (flip-board) airport terminal display — the kind you'd see at train stations and airports. It runs full-screen in any browser, turning a TV or large monitor into a beautiful retro display.
+The original FlipOff turns a TV or monitor into a retro split-flap display. This
+fork keeps that experience and adds:
 
-No accounts. No subscriptions. No $199 fee. Just open `index.html` and go.
+- A small mode system with a shared board area
+- Mode-aware keyboard shortcuts
+- A subtle bottom-left mode picker (`M`) and shortcut panel (`K`)
+- A calendar-style **Word of the Day** mode alongside the original **Flipboard**
+- A clean `js/core/` + `js/modes/` structure for adding more modes
 
-## Features
-
-- Realistic split-flap animation with colorful scramble transitions
-- Authentic mechanical clacking sound (recorded from a real split-flap display)
-- Multiple display modes, switchable from the on-screen **Mode** button:
-  - **Flipboard** — inspirational quotes rotate every five minutes
-  - **Word of the Day** — a new word, part of speech and definition each day
-- Fullscreen TV mode (press `F`)
-- Mode-aware keyboard shortcuts, with a shortcut panel in the bottom-left
-- Works offline — zero external dependencies
-- Responsive from mobile to 4K displays
-- Pure vanilla HTML/CSS/JS — no frameworks, no build tools, no npm
+Everything is still pure vanilla HTML/CSS/JS — no build tools, no npm, no
+external dependencies.
 
 ## Quick Start
 
 1. Clone the repo
 2. Run `docker compose up -d`
-3. Open `http://localhost:8080` (or the host's address) on the photo frame
+3. Open `http://localhost:8080` (or the host's address) on the display
 
 Stop the website with `docker compose down`. The site files are mounted read-only
 into the Nginx container, so changes are served without rebuilding an image.
@@ -40,12 +39,13 @@ python3 -m http.server 8080
 
 ## Modes
 
-Use the **Mode** button in the bottom-left corner to switch between modes. The
+Use the **M** button in the bottom-left corner to open the mode picker. The
 selected mode is remembered in `localStorage`.
 
 ### Flipboard
 
-Shows quotes, advancing automatically every five minutes. Shortcuts:
+The original split-flap quote display. Quotes advance automatically every five
+minutes.
 
 | Key | Action |
 |-----|--------|
@@ -54,7 +54,8 @@ Shows quotes, advancing automatically every five minutes. Shortcuts:
 
 ### Word of the Day
 
-Picks a word based on the current date. Shortcuts:
+A calendar-style daily word card with the month, day, year, a large serif
+headword, part of speech, and definition.
 
 | Key | Action |
 |-----|--------|
@@ -62,86 +63,87 @@ Picks a word based on the current date. Shortcuts:
 | `Arrow Left` | Previous word |
 | `T` | Jump back to today's word |
 
-## Global Keyboard Shortcuts
+## Keyboard Shortcuts
 
-These work in every mode:
+These global shortcuts work in every mode:
 
 | Key | Action |
 |-----|--------|
+| `K` | Toggle the shortcut panel |
 | `F` | Toggle fullscreen |
 | `M` | Toggle mute |
-| `H` / `?` | Toggle the shortcut panel |
 | `Escape` | Exit fullscreen / close panels |
 
-Click the **?** button (or press `H`) at any time to see the shortcuts for the
-current mode.
-
-## How It Works
-
-Each tile on the board is an independent element that can animate through a
-scramble sequence (rapid random characters with colored backgrounds) before
-settling on the final character. Only tiles whose content changes between
-messages animate — just like a real mechanical board.
-
-The sound is a single recorded audio clip of a real split-flap transition, played
-once per message change to perfectly sync with the visual animation.
+The **K** button (or the `K` key) shows the shortcuts for the active mode plus
+the global shortcuts. Mode-specific shortcuts live with their mode, so the panel
+only lists what is currently available.
 
 ## File Structure
 
 ```
 flipoff/
-  index.html                 — Single-page app
+  index.html                   — Single-page app
+  README-orig.md               — Original FlipOff README
   css/
-    reset.css                — CSS reset
-    layout.css               — Page layout
-    board.css                — Board container and accent bars
-    tile.css                 — Tile styling and 3D flip animation
-    ui.css                   — Shortcut panel, mode picker and toast
-    responsive.css           — Media queries for all screen sizes
-  js/
-    main.js                  — Entry point: wires board, modes and UI together
-    core/
-      Board.js               — Shared grid renderer and transition orchestration
-      Tile.js                — Individual tile animation logic
-      SoundEngine.js         — Audio playback with Web Audio API
-      KeyboardController.js  — Global + active-mode shortcut dispatch
-      ModeManager.js         — Mode registry, switching and persistence
-      ShortcutsUI.js         — Bottom-left help and mode picker
-      config.js              — Shared grid size, timing and color settings
-      toast.js               — Small status messages
-      wrap.js                — Text wrapping for board lines
-      flapAudio.js           — Embedded audio data (base64)
+    reset.css                  — CSS reset
+    layout.css                 — Page layout
+    board.css                  — Split-flap board container and accent bars
+    tile.css                   — Tile styling and 3D flip animation
+    ui.css                     — Shortcut panel, mode picker and toast
+    responsive.css             — Media queries for all screen sizes
     modes/
-      index.js               — Mode registry (add new modes here)
-      Mode.js                — Base class and mode contract
+      wordoftheday.css         — Calendar/dictionary layout for Word of the Day
+  js/
+    main.js                    — Entry point: wires modes, keyboard and UI
+    core/
+      Board.js                 — Shared split-flap grid renderer
+      Tile.js                  — Individual tile animation logic
+      SoundEngine.js           — Audio playback with Web Audio API
+      KeyboardController.js    — Global + active-mode shortcut dispatch
+      ModeManager.js           — Mode registry, switching and persistence
+      ShortcutsUI.js           — Bottom-left shortcut panel and mode picker
+      config.js                — Shared grid size, timing and color settings
+      toast.js                 — Small status messages
+      flapAudio.js             — Embedded audio data (base64)
+    modes/
+      index.js                 — Mode registry (add new modes here)
+      Mode.js                  — Base class and mode contract
       flipboard/
-        FlipboardMode.js     — Quote rotation and flipboard shortcuts
-        quotes.js            — Quote content
+        FlipboardMode.js       — Quote rotation and flipboard shortcuts
+        quotes.js              — Quote content
       wordoftheday/
-        WordOfTheDayMode.js  — Daily word selection and layout
-        words.js             — Word list
+        WordOfTheDayMode.js    — Daily word selection and calendar view
+        words.js               — Word list
 ```
 
 ## Adding a Mode
 
 1. Create `js/modes/yourmode/YourMode.js` and extend `Mode`.
 2. Set static `id`, `label` and `description` values.
-3. Implement `start()` and `stop()`. Call `this.board.displayMessage(lines)` to
-   draw a 6-line, 15-column frame.
-4. Add mode-specific shortcuts with the `shortcuts` getter. Each shortcut is
+3. Build your view in the constructor or `start()` using `this.container`.
+   - Use the shared `Board` class for split-flap content (see `FlipboardMode`).
+   - Or build custom DOM for a different presentation (see `WordOfTheDayMode`).
+4. Implement `start()` and `stop()` for timers or other lifecycle work.
+5. Add mode-specific shortcuts with the `shortcuts` getter. Each shortcut is
    `{ keys, label, hint, action }`.
-5. Register the class in `js/modes/index.js`.
+6. Register the class in `js/modes/index.js`.
 
 Global shortcuts stay in `KeyboardController.js`; mode shortcuts live with their
-mode, so each mode only advertises what it actually supports.
+mode.
 
 ## Customization
 
 - **Quotes**: edit `js/modes/flipboard/quotes.js`
 - **Words**: edit `js/modes/wordoftheday/words.js`
+- **Word of the Day styling**: edit `css/modes/wordoftheday.css`
 - **Grid size**: adjust `GRID_COLS` and `GRID_ROWS` in `js/core/config.js`
 - **Timing**: tweak `SCRAMBLE_DURATION`, `STAGGER_DELAY`, `TOTAL_TRANSITION`, etc.
 - **Colors**: modify `SCRAMBLE_COLORS` and `ACCENT_COLORS` in `js/core/config.js`
+
+## Credits
+
+This is a fork of the original **FlipOff** project. The original README is
+included as `README-orig.md`.
 
 ## License
 

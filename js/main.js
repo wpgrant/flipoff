@@ -1,4 +1,3 @@
-import { Board } from './core/Board.js';
 import { SoundEngine } from './core/SoundEngine.js';
 import { ModeManager } from './core/ModeManager.js';
 import { KeyboardController } from './core/KeyboardController.js';
@@ -10,11 +9,10 @@ document.addEventListener('DOMContentLoaded', () => {
   if (!boardContainer) return;
 
   const soundEngine = new SoundEngine();
-  const board = new Board(boardContainer, soundEngine);
-  const shortcutsUI = new ShortcutsUI(board.boardEl);
+  const shortcutsUI = new ShortcutsUI();
 
   const modeManager = new ModeManager({
-    board,
+    container: boardContainer,
     soundEngine,
     onChange: (mode) => shortcutsUI.update(mode, modeManager.list())
   });
