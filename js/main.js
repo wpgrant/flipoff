@@ -1,6 +1,7 @@
 import { SoundEngine } from './core/SoundEngine.js';
 import { ModeManager } from './core/ModeManager.js';
 import { KeyboardController } from './core/KeyboardController.js';
+import { SwipeController } from './core/SwipeController.js';
 import { ShortcutsUI } from './core/ShortcutsUI.js';
 import { MODES } from './modes/index.js';
 
@@ -23,6 +24,12 @@ document.addEventListener('DOMContentLoaded', () => {
     modeManager,
     soundEngine,
     shortcutsUI
+  });
+
+  // Swipe right/left behave like Arrow Right/Arrow Left.
+  new SwipeController({
+    onSwipe: (direction) =>
+      keyboard.press(direction === 'right' ? 'ArrowRight' : 'ArrowLeft')
   });
 
   shortcutsUI.setGlobalShortcuts(keyboard.globalShortcuts);

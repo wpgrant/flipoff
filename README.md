@@ -78,7 +78,12 @@ These global shortcuts work in every mode:
 
 The **K** button (or the `K` key) shows the shortcuts for the active mode plus
 the global shortcuts. Mode-specific shortcuts live with their mode, so the panel
-only lists what is currently available.
+only lists what is currently available. Every row in the panel is a button, so
+you can click or tap it to run that action.
+
+On touch screens, swiping right or left behaves like `Arrow Right` or
+`Arrow Left`, moving to the next or previous item in modes that support arrow
+navigation.
 
 ## File Structure
 
@@ -104,6 +109,7 @@ flipoff/
       KeyboardController.js    — Global + active-mode shortcut dispatch
       ModeManager.js           — Mode registry, switching and persistence
       ShortcutsUI.js           — Bottom-left shortcut panel and mode picker
+      SwipeController.js       — Touch swipe navigation
       config.js                — Shared grid size, timing and color settings
       toast.js                 — Small status messages
       flapAudio.js             — Embedded audio data (base64)

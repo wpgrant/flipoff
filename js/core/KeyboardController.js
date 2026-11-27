@@ -39,6 +39,22 @@ export class KeyboardController {
     ];
   }
 
+  /** Run the first shortcut matching a KeyboardEvent.key value. */
+  press(key) {
+    const modeShortcuts = this.modeManager.active ? this.modeManager.active.shortcuts : [];
+    const shortcuts = [...modeShortcuts, ...this.globalShortcuts];
+
+    const match = shortcuts.find((shortcut) =>
+      shortcut.keys.some((binding) =>
+        binding === key || binding.toLowerCase() === key.toLowerCase()
+      )
+    );
+
+    if (!match) return false;
+    match.action();
+    return true;
+  }
+
   _handleKey(e) {
     const target = e.target;
     if (target && (
@@ -50,19 +66,14 @@ export class KeyboardController {
     // Leave browser and OS shortcuts alone.
     if (e.ctrlKey || e.metaKey || e.altKey) return;
 
-    const modeShortcuts = this.modeManager.active ? this.modeManager.active.shortcuts : [];
-    const shortcuts = [...modeShortcuts, ...this.globalShortcuts];
+    // Let focused buttons handle Enter/Space themselves (otherwise a click on
+    // a shortcut row would also fire the matching global/mode shortcut).
+    if (target && target.tagName === 'BUTTON' &&
+        (e.key === 'Enter' || e.key === ' ')) return;
 
-    const match = shortcuts.find((shortcut) =>
-      shortcut.keys.some((key) =>
-        key === e.key || key.toLowerCase() === e.key.toLowerCase()
-      )
-    );
-
-    if (!match) return;
-
-    e.preventDefault();
-    match.action();
+    if (this.press(e.key)) {
+      e.preventDefault();
+    }
   }
 
   _toggleMute() {

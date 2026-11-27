@@ -6,10 +6,10 @@ function el(tag, className) {
 
 /**
  * Bottom-left controls:
- *   ?       — keyboard shortcut list for the active mode
- *   Mode    — mode picker
+ *   K    — keyboard shortcut list for the active mode
+ *   Mode — mode picker
  *
- * The hint stays in the same place for every mode; only its contents change.
+ * Shortcut rows are buttons, so they can be clicked/tapped as well as read.
  */
 export class ShortcutsUI {
   constructor() {
@@ -118,15 +118,34 @@ export class ShortcutsUI {
       this.globalShortcuts.forEach((shortcut) => group.appendChild(this._shortcutRow(shortcut)));
       this.shortcutsPanel.appendChild(group);
     }
+
+    const hasArrowNavigation = ['ArrowLeft', 'ArrowRight'].every((key) =>
+      modeShortcuts.some((shortcut) => shortcut.keys.includes(key)));
+
+    if (hasArrowNavigation) {
+      const footer = el('div', 'panel-footer');
+      footer.textContent = 'Swipe left / right to navigate';
+      this.shortcutsPanel.appendChild(footer);
+    }
   }
 
-  _shortcutRow({ label, hint }) {
-    const row = el('div', 'shortcut-row');
+  _shortcutRow(shortcut) {
+    const row = el('button', 'shortcut-row');
+    row.type = 'button';
+
     const labelEl = el('span', 'shortcut-label');
-    labelEl.textContent = label;
+    labelEl.textContent = shortcut.label;
     const keyEl = el('kbd', 'shortcut-key');
-    keyEl.textContent = hint;
+    keyEl.textContent = shortcut.hint;
     row.append(labelEl, keyEl);
+
+    if (typeof shortcut.action === 'function') {
+      row.addEventListener('click', () => {
+        shortcut.action();
+        this.closeAll();
+      });
+    }
+
     return row;
   }
 

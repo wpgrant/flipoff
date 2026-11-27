@@ -88,8 +88,24 @@
   align-items: center;
   justify-content: space-between;
   gap: 18px;
-  padding: 3px 0;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
   font-size: 12px;
+  text-align: left;
+  transition: background 0.15s;
+}
+
+.shortcut-row:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.shortcut-row:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.4);
+  outline-offset: 1px;
 }
 
 .shortcut-label {
@@ -97,6 +113,7 @@
 }
 
 .shortcut-key {
+  flex-shrink: 0;
   background: rgba(255, 255, 255, 0.1);
   color: rgba(255, 255, 255, 0.8);
   padding: 1px 7px;
