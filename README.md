@@ -95,10 +95,10 @@ headword, part of speech, and definition. The default word list contains over
 | `W` | Toggle Wordle words (5 letters only) |
 
 When Wordle words is enabled, today's word, next/previous, and random all draw
-only from 5-letter words. The shortcut panel shows the current state as `ON` or
-`OFF`, and the preference is remembered in `localStorage`. `runtime/config.js`
-sets the startup state; remove `wordOfTheDay.wordle` there to use the saved
-toggle.
+only from 5-letter words. The card title changes to **Wordle of the Day** while
+it is enabled. The shortcut panel shows the current state as `ON` or `OFF`, and
+the preference is remembered in `localStorage`. `runtime/config.js` sets the
+startup state; remove `wordOfTheDay.wordle` there to use the saved toggle.
 
 ## Keyboard Shortcuts
 

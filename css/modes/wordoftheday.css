@@ -86,6 +86,10 @@
   margin-bottom: clamp(8px, 1.4vh, 18px);
 }
 
+.wotd-kicker-word.is-wordle {
+  color: #6aaa64;
+}
+
 .wotd-word {
   margin: 0;
   font-size: clamp(3rem, 8vw, 8.5rem);

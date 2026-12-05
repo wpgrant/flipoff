@@ -66,7 +66,7 @@ export class WordOfTheDayMode extends Mode {
         <div class="wotd-calendar-year"></div>
       </div>
       <div class="wotd-content">
-        <div class="wotd-kicker">Word of the Day</div>
+        <div class="wotd-kicker"><span class="wotd-kicker-word">Word</span> of the Day</div>
         <h1 class="wotd-word"></h1>
         <div class="wotd-pos"></div>
         <div class="wotd-rule"></div>
@@ -79,6 +79,7 @@ export class WordOfTheDayMode extends Mode {
     this.dayEl = this.el.querySelector('.wotd-calendar-day');
     this.yearEl = this.el.querySelector('.wotd-calendar-year');
     this.wordEl = this.el.querySelector('.wotd-word');
+    this.kickerWordEl = this.el.querySelector('.wotd-kicker-word');
     this.posEl = this.el.querySelector('.wotd-pos');
     this.ruleEl = this.el.querySelector('.wotd-rule');
     this.definitionEl = this.el.querySelector('.wotd-definition');
@@ -222,6 +223,9 @@ export class WordOfTheDayMode extends Mode {
     const words = this._activeWords();
     if (!words.length) return;
     const entry = normalizeEntry(words[this.index]);
+
+    this.kickerWordEl.textContent = this.wordleOnly ? 'Wordle' : 'Word';
+    this.kickerWordEl.classList.toggle('is-wordle', this.wordleOnly);
     const now = new Date();
     const month = MONTHS[now.getMonth()];
     const day = now.getDate();
