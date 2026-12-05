@@ -38,54 +38,37 @@ python3 -m http.server 8080
 # Then open http://localhost:8080
 ```
 
-## Environment Variables (Docker)
+## Runtime Configuration
 
-The container can generate a small runtime config from optional environment
-variables before Nginx starts. The script writes `runtime/config.js` into a
-writable named volume, so the rest of the site can stay mounted read-only.
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `FLIPOFF_START_MODE` | `flipboard` | Starting display mode: `flipboard` or `wordoftheday`. Set to `wordoftheday`, or remove the variable to restore the last selected mode. |
-| `FLIPOFF_WORD_OF_THE_DAY_WORDLE` | `false` | Set to `true` to start Word of the Day with 5-letter Wordle words, or `false` to force it off. Remove the variable to use the saved in-app toggle. |
-
-```bash
-# Start in Word of the Day with Wordle words enabled
-FLIPOFF_START_MODE=wordoftheday \
-FLIPOFF_WORD_OF_THE_DAY_WORDLE=true \
-docker compose up -d
-```
-
-Or set them directly in `compose.yaml`:
-
-```yaml
-services:
-  website:
-    environment:
-      FLIPOFF_START_MODE: "wordoftheday"
-      FLIPOFF_WORD_OF_THE_DAY_WORDLE: "true"
-```
-
-These defaults are applied at every container start and take precedence over
-saved in-app choices. To let the display keep its own mode or toggle between
-visits, remove the corresponding `environment` line from `compose.yaml`.
-
-For local development without Docker, edit `runtime/config.js` directly:
+Runtime settings live in `runtime/config.js`. The file is loaded before the app
+starts, so you can edit it per deployment without rebuilding anything.
 
 ```js
 window.FLIPOFF_CONFIG = {
-  startMode: 'wordoftheday',
-  wordOfTheDay: { wordle: true }
+  startMode: 'flipboard',
+  wordOfTheDay: {
+    wordle: false
+  }
 };
 ```
+
+- `startMode`: `'flipboard'` or `'wordoftheday'`. Remove it to restore the last
+  selected mode.
+- `wordOfTheDay.wordle`: `true` to start with 5-letter Wordle words, `false` to
+  force them off. Remove it to use the saved in-app toggle.
+
+Values in this file take precedence over saved in-app choices. Remove a
+property to let the display remember its own setting.
+
+In Docker, `runtime/config.js` is part of the read-only site mount, so edit it
+on the host and reload the page. For multiple environments, keep a separate
+copy of this file or mount a per-environment version over it.
 
 ## Modes
 
 Use the **M** button in the bottom-left corner to open the mode picker. The
-selected mode is remembered in `localStorage`. The Docker compose file defaults
-`FLIPOFF_START_MODE` to `flipboard`; set it to `wordoftheday`, or remove it to
-restore the last selected mode. See
-[Environment Variables (Docker)](#environment-variables-docker).
+selected mode is remembered in `localStorage`. `runtime/config.js` sets the
+starting mode; remove `startMode` there to restore the last selected mode.
 
 ### Flipboard
 
@@ -113,10 +96,9 @@ headword, part of speech, and definition. The default word list contains over
 
 When Wordle words is enabled, today's word, next/previous, and random all draw
 only from 5-letter words. The shortcut panel shows the current state as `ON` or
-`OFF`, and the preference is remembered in `localStorage`. In Docker, the
-compose file defaults `FLIPOFF_WORD_OF_THE_DAY_WORDLE` to `false`; set it to
-`true` to enable Wordle words at startup. See
-[Environment Variables (Docker)](#environment-variables-docker).
+`OFF`, and the preference is remembered in `localStorage`. `runtime/config.js`
+sets the startup state; remove `wordOfTheDay.wordle` there to use the saved
+toggle.
 
 ## Keyboard Shortcuts
 
@@ -143,12 +125,10 @@ word.
 ```
 flipoff/
   index.html                   — Single-page app
-  compose.yaml                 — Docker Compose service and env example
+  compose.yaml                 — Docker Compose service
   README-orig.md               — Original FlipOff README
   runtime/
-    config.js                  — Default runtime config (generated in Docker)
-  docker/
-    40-runtime-config.sh       — Generates runtime/config.js from env vars
+    config.js                  — Runtime configuration (edit per deployment)
   css/
     reset.css                  — CSS reset
     layout.css                 — Page layout

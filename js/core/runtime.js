@@ -1,8 +1,8 @@
 /**
- * Runtime configuration injected before the app starts.
+ * Runtime configuration loaded from runtime/config.js.
  *
- * Docker generates `runtime/config.js` from environment variables at container
- * startup. Local development uses the checked-in defaults in that file.
+ * Edit runtime/config.js per deployment. It sets window.FLIPOFF_CONFIG before
+ * the app starts; values left out fall back to saved in-app choices.
  */
 const DEFAULTS = {
   // null means "not configured", so the saved in-app choice is used.

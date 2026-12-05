@@ -1,9 +1,10 @@
-// Default runtime configuration for local development.
-// In Docker this file is generated at startup from environment variables.
-// See docker/40-runtime-config.sh and compose.yaml.
+// FlipOff runtime configuration. Edit this file per deployment.
 window.FLIPOFF_CONFIG = {
-  // startMode: 'wordoftheday',
+  // 'flipboard' or 'wordoftheday'. Remove to restore the last selected mode.
+  startMode: 'flipboard',
   wordOfTheDay: {
-    // wordle: true
+    // true for 5-letter Wordle words, false to force them off.
+    // Remove to use the saved in-app toggle.
+    wordle: false
   }
 };
