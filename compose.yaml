@@ -5,4 +5,14 @@ services:
       - "8080:80"
     volumes:
       - .:/usr/share/nginx/html:ro
+      - ./docker/40-runtime-config.sh:/docker-entrypoint.d/40-runtime-config.sh:ro
+      - flipoff-runtime:/usr/share/nginx/html/runtime
+    environment:
+      # Default: "flipboard". Override with FLIPOFF_START_MODE=wordoftheday.
+      FLIPOFF_START_MODE: "${FLIPOFF_START_MODE:-flipboard}"
+      # Default: "false". Override with FLIPOFF_WORD_OF_THE_DAY_WORDLE=true.
+      FLIPOFF_WORD_OF_THE_DAY_WORDLE: "${FLIPOFF_WORD_OF_THE_DAY_WORDLE:-false}"
     restart: unless-stopped
+
+volumes:
+  flipoff-runtime:

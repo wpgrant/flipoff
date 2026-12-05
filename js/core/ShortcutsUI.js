@@ -42,7 +42,18 @@ export class ShortcutsUI {
   toggleShortcuts() {
     const isOpen = this.shortcutsPanel.classList.contains('visible');
     this.closeAll();
-    if (!isOpen) this.shortcutsPanel.classList.add('visible');
+    if (!isOpen) {
+      this._renderShortcuts();
+      this.shortcutsPanel.classList.add('visible');
+    }
+  }
+
+  refreshShortcuts() {
+    this._renderShortcuts();
+  }
+
+  isShortcutsOpen() {
+    return this.shortcutsPanel.classList.contains('visible');
   }
 
   toggleModes() {
@@ -139,12 +150,28 @@ export class ShortcutsUI {
   _shortcutRow(shortcut) {
     const row = el('button', 'shortcut-row');
     row.type = 'button';
+    if (shortcut.description) row.title = shortcut.description;
 
     const labelEl = el('span', 'shortcut-label');
     labelEl.textContent = shortcut.label;
+
+    const meta = el('span', 'shortcut-meta');
+    const hasState = Object.prototype.hasOwnProperty.call(shortcut, 'active');
+    if (hasState) {
+      const isActive = typeof shortcut.active === 'function'
+        ? shortcut.active()
+        : Boolean(shortcut.active);
+      row.classList.toggle('active', isActive);
+
+      const stateEl = el('span', 'shortcut-state');
+      stateEl.textContent = isActive ? 'ON' : 'OFF';
+      meta.appendChild(stateEl);
+    }
+
     const keyEl = el('kbd', 'shortcut-key');
     keyEl.textContent = shortcut.hint;
-    row.append(labelEl, keyEl);
+    meta.appendChild(keyEl);
+    row.append(labelEl, meta);
 
     if (typeof shortcut.action === 'function') {
       row.addEventListener('click', () => {

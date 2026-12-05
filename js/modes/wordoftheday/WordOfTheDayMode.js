@@ -1,4 +1,6 @@
 import { Mode } from '../Mode.js';
+import { showToast } from '../../core/toast.js';
+import { getRuntimeConfig } from '../../core/runtime.js';
 
 // Word source:
 //   ./words.js       — generated list with definitions (default)
@@ -7,6 +9,7 @@ import { Mode } from '../Mode.js';
 import { WORDS } from './words.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const WORDLE_STORAGE_KEY = 'flipoff.wordoftheday.wordle';
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December'
@@ -40,8 +43,17 @@ export class WordOfTheDayMode extends Mode {
 
   constructor(context) {
     super(context);
+
+    this.words = WORDS;
+    this.fiveLetterWords = WORDS.filter(
+      (entry) => normalizeEntry(entry).word.length === 5
+    );
+    this.wordleOnly = this._loadWordlePreference()
+      && this.fiveLetterWords.length > 0;
+
     this._day = dayNumber();
-    this.index = pickIndex(this._day, WORDS.length);
+    const activeLength = this._activeWords().length;
+    this.index = activeLength ? pickIndex(this._day, activeLength) : 0;
     this._dayCheck = null;
 
     this.el = document.createElement('section');
@@ -99,6 +111,14 @@ export class WordOfTheDayMode extends Mode {
         label: "Today's word",
         hint: 'T / \u2193',
         action: () => this.showToday()
+      },
+      {
+        keys: ['w', 'W'],
+        label: 'Wordle words',
+        description: 'Only show 5-letter words',
+        hint: 'W',
+        active: this.wordleOnly,
+        action: () => this.toggleWordle()
       }
     ];
   }
@@ -123,34 +143,85 @@ export class WordOfTheDayMode extends Mode {
   }
 
   next() {
-    this.index = (this.index + 1) % WORDS.length;
+    const words = this._activeWords();
+    if (!words.length) return;
+    this.index = (this.index + 1) % words.length;
     this._render();
   }
 
   prev() {
-    this.index = (this.index - 1 + WORDS.length) % WORDS.length;
+    const words = this._activeWords();
+    if (!words.length) return;
+    this.index = (this.index - 1 + words.length) % words.length;
     this._render();
   }
 
   random() {
-    if (WORDS.length <= 1) {
+    const words = this._activeWords();
+    if (!words.length) return;
+    if (words.length === 1) {
+      this.index = 0;
       this._render();
       return;
     }
 
     // Pick a different index without ever landing on the current one.
-    const offset = 1 + Math.floor(Math.random() * (WORDS.length - 1));
-    this.index = (this.index + offset) % WORDS.length;
+    const offset = 1 + Math.floor(Math.random() * (words.length - 1));
+    this.index = (this.index + offset) % words.length;
     this._render();
   }
 
   showToday() {
-    this.index = pickIndex(this._day, WORDS.length);
+    const words = this._activeWords();
+    if (!words.length) return;
+    this.index = pickIndex(this._day, words.length);
     this._render();
   }
 
+  toggleWordle() {
+    if (!this.wordleOnly && !this.fiveLetterWords.length) {
+      showToast('No 5-letter words available');
+      return;
+    }
+
+    this.wordleOnly = !this.wordleOnly;
+    this._saveWordlePreference();
+    this.showToday();
+    showToast(this.wordleOnly ? 'Wordle words on' : 'Wordle words off');
+  }
+
+  _activeWords() {
+    return this.wordleOnly ? this.fiveLetterWords : this.words;
+  }
+
+  _loadWordlePreference() {
+    // An explicit startup setting wins; otherwise use the saved toggle.
+    const configured = getRuntimeConfig().wordOfTheDay.wordle;
+    if (configured !== null) return configured;
+
+    try {
+      const stored = localStorage.getItem(WORDLE_STORAGE_KEY);
+      if (stored === 'on') return true;
+      if (stored === 'off') return false;
+    } catch (e) {
+      // Storage can be unavailable in private browsing.
+    }
+
+    return false;
+  }
+
+  _saveWordlePreference() {
+    try {
+      localStorage.setItem(WORDLE_STORAGE_KEY, this.wordleOnly ? 'on' : 'off');
+    } catch (e) {
+      // Storage can be unavailable in private browsing; the toggle still works.
+    }
+  }
+
   _render() {
-    const entry = normalizeEntry(WORDS[this.index]);
+    const words = this._activeWords();
+    if (!words.length) return;
+    const entry = normalizeEntry(words[this.index]);
     const now = new Date();
     const month = MONTHS[now.getMonth()];
     const day = now.getDate();

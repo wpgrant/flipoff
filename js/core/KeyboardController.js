@@ -52,6 +52,9 @@ export class KeyboardController {
 
     if (!match) return false;
     match.action();
+    if (this.shortcutsUI.isShortcutsOpen()) {
+      this.shortcutsUI.refreshShortcuts();
+    }
     return true;
   }
 

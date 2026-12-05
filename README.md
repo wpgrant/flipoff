@@ -38,10 +38,54 @@ python3 -m http.server 8080
 # Then open http://localhost:8080
 ```
 
+## Environment Variables (Docker)
+
+The container can generate a small runtime config from optional environment
+variables before Nginx starts. The script writes `runtime/config.js` into a
+writable named volume, so the rest of the site can stay mounted read-only.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `FLIPOFF_START_MODE` | `flipboard` | Starting display mode: `flipboard` or `wordoftheday`. Set to `wordoftheday`, or remove the variable to restore the last selected mode. |
+| `FLIPOFF_WORD_OF_THE_DAY_WORDLE` | `false` | Set to `true` to start Word of the Day with 5-letter Wordle words, or `false` to force it off. Remove the variable to use the saved in-app toggle. |
+
+```bash
+# Start in Word of the Day with Wordle words enabled
+FLIPOFF_START_MODE=wordoftheday \
+FLIPOFF_WORD_OF_THE_DAY_WORDLE=true \
+docker compose up -d
+```
+
+Or set them directly in `compose.yaml`:
+
+```yaml
+services:
+  website:
+    environment:
+      FLIPOFF_START_MODE: "wordoftheday"
+      FLIPOFF_WORD_OF_THE_DAY_WORDLE: "true"
+```
+
+These defaults are applied at every container start and take precedence over
+saved in-app choices. To let the display keep its own mode or toggle between
+visits, remove the corresponding `environment` line from `compose.yaml`.
+
+For local development without Docker, edit `runtime/config.js` directly:
+
+```js
+window.FLIPOFF_CONFIG = {
+  startMode: 'wordoftheday',
+  wordOfTheDay: { wordle: true }
+};
+```
+
 ## Modes
 
 Use the **M** button in the bottom-left corner to open the mode picker. The
-selected mode is remembered in `localStorage`.
+selected mode is remembered in `localStorage`. The Docker compose file defaults
+`FLIPOFF_START_MODE` to `flipboard`; set it to `wordoftheday`, or remove it to
+restore the last selected mode. See
+[Environment Variables (Docker)](#environment-variables-docker).
 
 ### Flipboard
 
@@ -65,6 +109,14 @@ headword, part of speech, and definition. The default word list contains over
 | `Arrow Left` | Previous word |
 | `Arrow Up` | Random word |
 | `Arrow Down` / `T` | Today's word |
+| `W` | Toggle Wordle words (5 letters only) |
+
+When Wordle words is enabled, today's word, next/previous, and random all draw
+only from 5-letter words. The shortcut panel shows the current state as `ON` or
+`OFF`, and the preference is remembered in `localStorage`. In Docker, the
+compose file defaults `FLIPOFF_WORD_OF_THE_DAY_WORDLE` to `false`; set it to
+`true` to enable Wordle words at startup. See
+[Environment Variables (Docker)](#environment-variables-docker).
 
 ## Keyboard Shortcuts
 
@@ -91,7 +143,12 @@ word.
 ```
 flipoff/
   index.html                   — Single-page app
+  compose.yaml                 — Docker Compose service and env example
   README-orig.md               — Original FlipOff README
+  runtime/
+    config.js                  — Default runtime config (generated in Docker)
+  docker/
+    40-runtime-config.sh       — Generates runtime/config.js from env vars
   css/
     reset.css                  — CSS reset
     layout.css                 — Page layout
@@ -111,6 +168,7 @@ flipoff/
       ModeManager.js           — Mode registry, switching and persistence
       ShortcutsUI.js           — Bottom-left shortcut panel and mode picker
       SwipeController.js       — Touch swipe navigation
+      runtime.js               — Reads window.FLIPOFF_CONFIG
       config.js                — Shared grid size, timing and color settings
       toast.js                 — Small status messages
       flapAudio.js             — Embedded audio data (base64)

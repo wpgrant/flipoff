@@ -108,8 +108,38 @@
   outline-offset: 1px;
 }
 
+.shortcut-row.active {
+  background: rgba(0, 255, 127, 0.07);
+}
+
+.shortcut-row.active:hover {
+  background: rgba(0, 255, 127, 0.12);
+}
+
 .shortcut-label {
   color: rgba(255, 255, 255, 0.75);
+}
+
+.shortcut-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.shortcut-state {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.shortcut-row.active .shortcut-state {
+  background: rgba(0, 255, 127, 0.16);
+  color: #00ff7f;
 }
 
 .shortcut-key {

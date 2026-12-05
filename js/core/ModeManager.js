@@ -1,3 +1,5 @@
+import { getRuntimeConfig } from './runtime.js';
+
 const STORAGE_KEY = 'flipoff.mode';
 
 /**
@@ -59,8 +61,17 @@ export class ModeManager {
     if (this.onChange) this.onChange(this.active);
   }
 
-  /** Return the saved mode if it still exists, otherwise the first registered mode. */
+  /** Runtime config wins, then the saved mode, then the first registered mode. */
   restore() {
+    const configured = getRuntimeConfig().startMode;
+    if (configured) {
+      const match = this.list().find(
+        (mode) => mode.id.replace(/[^a-z0-9]/gi, '').toLowerCase() === configured
+      );
+      if (match) return match.id;
+      console.warn(`Unknown start mode "${configured}"; using saved mode.`);
+    }
+
     let saved = null;
     try {
       saved = localStorage.getItem(STORAGE_KEY);
