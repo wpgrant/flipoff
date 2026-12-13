@@ -1,0 +1,633 @@
+/* Weight — a data-viz mode that lives alongside the split-flap board.
+   Three range views share one header: a 365-day shaded line and a six-month
+   calendar grid with months across, plus the same calendar with months down. */
+.weight {
+  box-sizing: border-box;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 1.2vh, 16px);
+  padding: clamp(18px, 2.6vw, 44px) clamp(20px, 3vw, 56px) clamp(12px, 1.8vh, 24px);
+  background:
+    radial-gradient(circle at 16% -8%, rgba(245, 199, 107, 0.11), transparent 46%),
+    radial-gradient(circle at 88% 112%, rgba(56, 189, 248, 0.08), transparent 52%),
+    #0c0d10;
+  color: #f4efe3;
+  font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  overflow: hidden;
+  animation: weight-enter 0.5s ease;
+}
+
+@keyframes weight-enter {
+  from {
+    transform: translateY(7px);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+/* Header ------------------------------------------------------------------ */
+.weight-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: clamp(18px, 3vw, 48px);
+  flex-shrink: 0;
+}
+
+.weight-headline {
+  min-width: 0;
+}
+
+.weight-kicker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: clamp(10px, 0.9vw, 13px);
+  font-weight: 700;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  color: #b9a88d;
+}
+
+.weight-period {
+  color: #6f6a61;
+  letter-spacing: 0.16em;
+}
+
+.weight-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px;
+  border: 1px solid rgba(94, 234, 212, 0.35);
+  border-radius: 999px;
+  color: #5eead4;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.weight-source::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.weight-source.is-demo {
+  border-color: rgba(245, 199, 107, 0.4);
+  color: #f5c76b;
+}
+
+.weight-source[hidden] {
+  display: none;
+}
+
+.weight-now {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: clamp(8px, 1vw, 16px);
+  margin-top: 0.12em;
+}
+
+.weight-value {
+  font-size: clamp(3.4rem, 8vw, 8.5rem);
+  font-weight: 700;
+  line-height: 0.86;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  color: #fbf7ec;
+}
+
+.weight-unit {
+  font-size: clamp(1rem, 1.5vw, 1.7rem);
+  font-weight: 600;
+  color: #b9a88d;
+  letter-spacing: 0.04em;
+}
+
+.weight-change {
+  padding: 0.16em 0.52em;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: clamp(0.85rem, 1.3vw, 1.4rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.weight-change.is-down {
+  color: #4ade80;
+  background: rgba(74, 222, 128, 0.1);
+}
+
+.weight-change.is-up {
+  color: #f87171;
+  background: rgba(248, 113, 113, 0.1);
+}
+
+.weight-stats {
+  display: flex;
+  gap: clamp(18px, 3vw, 54px);
+  margin: 0;
+  padding: 0 0 0.35em;
+}
+
+.weight-stat {
+  text-align: right;
+}
+
+.weight-stat dt {
+  margin-bottom: 0.3em;
+  font-size: clamp(9px, 0.8vw, 11px);
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #6f6a61;
+}
+
+.weight-stat dd {
+  margin: 0;
+  font-size: clamp(1.05rem, 1.7vw, 1.9rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #e9e2d3;
+}
+
+/* Selected-day strip ------------------------------------------------------ */
+.weight-inspect {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px;
+  flex-shrink: 0;
+  min-height: 1.6em;
+  padding-top: clamp(5px, 0.7vh, 9px);
+  border-top: 1px solid rgba(244, 239, 227, 0.08);
+  font-size: clamp(0.78rem, 1vw, 0.98rem);
+  color: #8b8578;
+}
+
+.weight-inspect-label {
+  font-size: 0.74em;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #5d584f;
+}
+
+.weight-inspect-date {
+  color: #d9d0bf;
+  font-weight: 600;
+}
+
+.weight-inspect-value {
+  color: #fbf7ec;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.weight-inspect-delta {
+  font-variant-numeric: tabular-nums;
+}
+
+.weight-inspect-delta.is-down {
+  color: #4ade80;
+}
+
+.weight-inspect-delta.is-up {
+  color: #f87171;
+}
+
+/* Chart area -------------------------------------------------------------- */
+.weight-chart {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.weight-chart > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* Footer ------------------------------------------------------------------ */
+.weight-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-shrink: 0;
+  padding-left: 76px;
+  font-size: clamp(0.7rem, 0.85vw, 0.86rem);
+  letter-spacing: 0.06em;
+  color: #6f6a61;
+}
+
+.weight-style {
+  color: #b9a88d;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.weight-legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.weight-legend[hidden] {
+  display: none;
+}
+
+.weight-legend-ramp {
+  width: clamp(70px, 9vw, 150px);
+  height: 7px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #38bdf8, #2dd4bf 35%, #facc15 60%, #fb923c 82%, #ef4444);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.weight-hint {
+  color: #5d584f;
+}
+
+/* Loading / error / empty state ------------------------------------------- */
+.weight-state {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.weight-state-title {
+  font-size: clamp(1.3rem, 2.4vw, 2.6rem);
+  font-weight: 700;
+  color: #e9e2d3;
+}
+
+.weight-state-detail {
+  max-width: 36em;
+  font-size: clamp(0.9rem, 1.2vw, 1.1rem);
+  color: #8b8578;
+}
+
+.weight-state-hint {
+  font-size: clamp(0.75rem, 1vw, 0.9rem);
+  letter-spacing: 0.04em;
+  color: #5d584f;
+}
+
+/* Shaded line ------------------------------------------------------------- */
+.weight-grid-line {
+  stroke: rgba(244, 239, 227, 0.08);
+  stroke-width: 1;
+}
+
+.weight-axis-tick {
+  stroke: rgba(244, 239, 227, 0.18);
+  stroke-width: 1;
+}
+
+.weight-axis-label {
+  fill: #6f6a61;
+  font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+
+.weight-area {
+  fill: url(#weight-area-grad);
+}
+
+.weight-line {
+  fill: none;
+  stroke: #f5c76b;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 7px rgba(245, 199, 107, 0.32));
+}
+
+.weight-dot {
+  fill: #f5c76b;
+}
+
+.weight-latest-ring {
+  fill: none;
+  stroke: #f5c76b;
+  stroke-width: 1.5;
+  opacity: 0.35;
+}
+
+.weight-latest-dot {
+  fill: #fbf7ec;
+  stroke: #0c0d10;
+  stroke-width: 2;
+}
+
+.weight-guide {
+  stroke: rgba(244, 239, 227, 0.2);
+  stroke-width: 1;
+  stroke-dasharray: 3 6;
+}
+
+.weight-guide.is-avg {
+  stroke: rgba(94, 234, 212, 0.28);
+}
+
+.weight-guide-label {
+  fill: #8b8578;
+  font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+}
+
+.weight-cursor-line {
+  stroke: rgba(255, 255, 255, 0.45);
+  stroke-width: 1;
+  stroke-dasharray: 2 4;
+}
+
+.weight-cursor-dot {
+  fill: #fff;
+  stroke: #0c0d10;
+  stroke-width: 2;
+}
+
+.weight-tooltip-rect {
+  fill: rgba(8, 9, 11, 0.92);
+  stroke: rgba(255, 255, 255, 0.15);
+  stroke-width: 1;
+}
+
+.weight-tooltip-text {
+  fill: #fbf7ec;
+  font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* Six-month grid, months across ------------------------------------------ */
+.weight-gridview {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.weight-gridview-months {
+  display: grid;
+  height: 18px;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  color: #8b8578;
+}
+
+.weight-gridview-month {
+  white-space: nowrap;
+}
+
+.weight-gridview-month small {
+  margin-left: 3px;
+  font-size: 0.8em;
+  letter-spacing: 0.04em;
+  color: #5d584f;
+}
+
+.weight-gridview-month.is-end {
+  justify-self: end;
+}
+
+.weight-gridview-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.weight-gridview-weekdays {
+  display: grid;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: #5d584f;
+}
+
+.weight-gridview-weekdays span {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 6px;
+}
+
+.weight-gridview-grid {
+  display: grid;
+  grid-auto-flow: column;
+}
+
+.weight-grid-cell {
+  width: var(--cell-w);
+  height: var(--cell-h);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  background: rgba(244, 239, 227, 0.05);
+  font-size: clamp(9px, 0.8vw, 14px);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  color: rgba(251, 247, 236, 0.9);
+  overflow: hidden;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.weight-grid-cell.is-outside {
+  visibility: hidden;
+}
+
+.weight-grid-cell.is-empty {
+  background: rgba(244, 239, 227, 0.05);
+}
+
+.weight-grid-cell.is-selected {
+  position: relative;
+  z-index: 1;
+  outline: 2px solid #fff;
+  outline-offset: 1px;
+  box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.35);
+}
+
+.weight-grid-cell:hover {
+  position: relative;
+  z-index: 2;
+  transform: scale(1.08);
+}
+
+/* Six-month grid, months down -------------------------------------------- */
+.weight-monthrows {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+
+.weight-monthrows-header,
+.weight-monthrows-grid {
+  display: grid;
+  grid-template-columns: 84px repeat(31, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.weight-monthrows-header {
+  flex-shrink: 0;
+  font-size: clamp(8px, 0.62vw, 12px);
+  text-align: center;
+  color: #5d584f;
+}
+
+.weight-monthrows-header span {
+  overflow: hidden;
+}
+
+.weight-monthrows-corner {
+  text-align: left;
+}
+
+.weight-monthrows-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  grid-auto-rows: minmax(0, 1fr);
+}
+
+.weight-monthrows-label {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  padding-right: 8px;
+  font-size: clamp(9px, 0.8vw, 13px);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: #8b8578;
+}
+
+.weight-monthrows-label small {
+  font-size: 0.72em;
+  letter-spacing: 0.04em;
+  color: #5d584f;
+}
+
+.weight-monthrows-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  border-radius: 4px;
+  background: rgba(244, 239, 227, 0.04);
+  font-size: clamp(9px, 0.8vw, 15px);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: rgba(251, 247, 236, 0.9);
+  overflow: hidden;
+}
+
+.weight-monthrows-cell.is-outside {
+  background: transparent;
+}
+
+.weight-monthrows-cell.is-empty {
+  background: rgba(244, 239, 227, 0.04);
+}
+
+.weight-monthrows-cell.is-selected {
+  position: relative;
+  z-index: 1;
+  outline: 2px solid #fff;
+  outline-offset: 1px;
+}
+
+/* Responsive -------------------------------------------------------------- */
+@media (max-width: 1000px) {
+  .weight-monthrows-cell {
+    font-size: 0;
+  }
+}
+
+@media (max-width: 900px) {
+  .weight {
+    padding: 18px 16px 12px;
+    gap: 8px;
+  }
+
+  .weight-head {
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .weight-stats {
+    gap: 16px;
+    padding-bottom: 0;
+  }
+
+  .weight-value {
+    font-size: clamp(2.8rem, 12vw, 5rem);
+  }
+
+  .weight-stat dd {
+    font-size: clamp(0.95rem, 2.4vw, 1.3rem);
+  }
+
+  .weight-hint {
+    display: none;
+  }
+
+  .weight-legend {
+    display: none;
+  }
+}
+
+@media (max-width: 700px) {
+  .weight-grid-cell {
+    font-size: 0;
+  }
+}
+
+@media (max-height: 620px) {
+  .weight {
+    gap: 6px;
+    padding: 14px 24px 10px;
+  }
+
+  .weight-value {
+    font-size: clamp(2.6rem, 6vw, 5rem);
+  }
+
+  .weight-stat dd {
+    font-size: clamp(0.9rem, 1.4vw, 1.2rem);
+  }
+
+  .weight-inspect {
+    padding-top: 4px;
+  }
+}

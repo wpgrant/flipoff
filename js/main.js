@@ -61,5 +61,10 @@ document.addEventListener('DOMContentLoaded', () => {
     document.body.classList.toggle('fullscreen-active', Boolean(document.fullscreenElement));
   });
 
-  modeManager.start(modeManager.restore());
+  // A `?mode=` query parameter is handy for deep links and previews.
+  const requestedMode = new URLSearchParams(window.location.search).get('mode');
+  const startMode = requestedMode && modeManager.has(requestedMode)
+    ? requestedMode
+    : modeManager.restore();
+  modeManager.start(startMode);
 });

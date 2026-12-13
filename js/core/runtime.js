@@ -9,8 +9,23 @@ const DEFAULTS = {
   startMode: null,
   wordOfTheDay: {
     wordle: null
+  },
+  weight: {
+    url: '',
+    token: '',
+    entityId: '',
+    proxyUrl: '',
+    source: 'auto',
+    days: 365,
+    refreshMinutes: 60,
+    unit: 'lb',
+    style: null,
+    demo: false
   }
 };
+
+const WEIGHT_SOURCES = ['auto', 'statistics', 'history'];
+const WEIGHT_STYLES = ['line', 'grid', 'months'];
 
 function normalizeMode(value) {
   if (typeof value !== 'string') return null;
@@ -29,6 +44,22 @@ function toBoolean(value) {
   return null;
 }
 
+function toString(value) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function toInteger(value, fallback, min, max) {
+  const number = typeof value === 'number' ? value : Number.parseFloat(value);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(number)));
+}
+
+function toChoice(value, choices, fallback) {
+  if (typeof value !== 'string') return fallback;
+  const choice = value.trim().toLowerCase();
+  return choices.includes(choice) ? choice : fallback;
+}
+
 let cached = null;
 
 /** Read window.FLIPOFF_CONFIG once and merge it over the defaults. */
@@ -38,6 +69,7 @@ export function getRuntimeConfig() {
   const raw = (typeof window !== 'undefined' && window.FLIPOFF_CONFIG) || {};
   const wordOfTheDay = raw.wordOfTheDay || {};
   const wordle = wordOfTheDay.wordle;
+  const weight = raw.weight || {};
 
   cached = {
     ...DEFAULTS,
@@ -49,6 +81,29 @@ export function getRuntimeConfig() {
       wordle: wordle === undefined || wordle === null
         ? null
         : toBoolean(wordle)
+    },
+    weight: {
+      ...DEFAULTS.weight,
+      ...weight,
+      url: toString(weight.url),
+      token: toString(weight.token),
+      entityId: toString(weight.entityId),
+      proxyUrl: toString(weight.proxyUrl),
+      source: toChoice(weight.source, WEIGHT_SOURCES, DEFAULTS.weight.source),
+      days: toInteger(weight.days, DEFAULTS.weight.days, 30, 1825),
+      refreshMinutes: toInteger(
+        weight.refreshMinutes,
+        DEFAULTS.weight.refreshMinutes,
+        1,
+        1440
+      ),
+      unit: toString(weight.unit) || DEFAULTS.weight.unit,
+      style: weight.style == null
+        ? null
+        : toChoice(weight.style, WEIGHT_STYLES, null),
+      demo: weight.demo === undefined
+        ? false
+        : Boolean(toBoolean(weight.demo))
     }
   };
 
