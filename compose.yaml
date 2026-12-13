@@ -1,5 +1,8 @@
 services:
   website:
+    # This service is the web server: the nginx image below serves the static
+    # site and the /ha/ Home Assistant proxy. nginx is not installed on the
+    # host; Docker runs it in this container.
     image: nginx:alpine
     ports:
       - "8080:80"
@@ -8,6 +11,9 @@ services:
       # Set these in .env (see .env.example), not in runtime/config.js.
       HA_URL: ${HA_URL:-http://127.0.0.1:8123}
       HA_TOKEN: ${HA_TOKEN:-}
+    extra_hosts:
+      # Lets the container reach a Home Assistant port published on the host.
+      - "host.docker.internal:host-gateway"
     volumes:
       - .:/usr/share/nginx/html:ro
       - ./nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro

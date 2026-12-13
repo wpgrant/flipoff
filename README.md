@@ -188,6 +188,11 @@ root.
    ```
    `HA_URL` is the Home Assistant base URL only: no trailing slash, no `/api`,
    and no dashboard path.
+   If Home Assistant is another container on the same host, prefer an internal
+   address instead of the public URL:
+   `http://host.docker.internal:8123` if port 8123 is published on the host
+   (compose already adds the `host-gateway` mapping), or the container name
+   (`http://homeassistant:8123`) if both containers share a Docker network.
 4. Set the weight entity in `runtime/config.js`:
    ```js
    weight: {

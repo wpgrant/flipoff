@@ -1,3 +1,11 @@
+# Preserve the original scheme from an upstream reverse proxy. Without this,
+# Home Assistant may see X-Forwarded-Proto: http and answer the API request
+# with a 308 redirect to HTTPS.
+map $http_x_forwarded_proto $weight_forwarded_proto {
+    default https;
+    "~."    $http_x_forwarded_proto;
+}
+
 server {
     listen 80;
     server_name _;
