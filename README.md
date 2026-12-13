@@ -183,7 +183,7 @@ root.
    ```
 3. Fill in `.env`:
    ```bash
-   HA_URL=https://ha.billgrant.org
+   HA_URL=https://host.docker.internal:8123
    HA_TOKEN=your-long-lived-token
    ```
    `HA_URL` is the Home Assistant base URL only: no trailing slash, no `/api`,
