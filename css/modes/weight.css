@@ -1,6 +1,6 @@
 /* Weight — a data-viz mode that lives alongside the split-flap board.
-   Three range views share one header: a 365-day shaded line and a six-month
-   calendar grid with months across, plus the same calendar with months down. */
+   Three views share one header: a 365-day line, a weekly calendar grid
+   (months across) and a monthly calendar grid (months down). */
 .weight {
   box-sizing: border-box;
   position: relative;
@@ -54,19 +54,14 @@
   color: #b9a88d;
 }
 
-.weight-period {
-  color: #6f6a61;
-  letter-spacing: 0.16em;
-}
-
 .weight-source {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   padding: 2px 9px;
-  border: 1px solid rgba(94, 234, 212, 0.35);
+  border: 1px solid rgba(245, 199, 107, 0.4);
   border-radius: 999px;
-  color: #5eead4;
+  color: #f5c76b;
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.12em;
@@ -78,11 +73,6 @@
   height: 5px;
   border-radius: 50%;
   background: currentColor;
-}
-
-.weight-source.is-demo {
-  border-color: rgba(245, 199, 107, 0.4);
-  color: #f5c76b;
 }
 
 .weight-source[hidden] {
@@ -292,7 +282,7 @@
   color: #5d584f;
 }
 
-/* Shaded line ------------------------------------------------------------- */
+/* Line ------------------------------------------------------------------- */
 .weight-grid-line {
   stroke: rgba(244, 239, 227, 0.08);
   stroke-width: 1;
@@ -382,7 +372,7 @@
   font-weight: 600;
 }
 
-/* Six-month grid, months across ------------------------------------------ */
+/* Weekly grid, months across --------------------------------------------- */
 .weight-gridview {
   width: 100%;
   height: 100%;
@@ -480,7 +470,7 @@
   transform: scale(1.08);
 }
 
-/* Six-month grid, months down -------------------------------------------- */
+/* Monthly grid, months down ---------------------------------------------- */
 .weight-monthrows {
   width: 100%;
   height: 100%;

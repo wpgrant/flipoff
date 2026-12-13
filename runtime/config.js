@@ -27,7 +27,7 @@ window.FLIPOFF_CONFIG = {
     refreshMinutes: 60,
     // Fallback display unit when Home Assistant does not report one.
     unit: 'lb',
-    // Startup style: 'line', 'grid' (months across) or 'months' (months down).
+    // Startup style: 'line' (Line), 'grid' (Weekly) or 'months' (Monthly).
     // Remove to restore the last style chosen with L/G/V/S.
     style: null,
     // true to force demo data even when Home Assistant is configured.

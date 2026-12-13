@@ -16,9 +16,9 @@ const DEFAULT_STYLE = 'line';
 const GRID_MONTHS = 6;
 
 const STYLES = [
-  { id: 'line', label: 'Shaded line' },
-  { id: 'grid', label: 'Months across' },
-  { id: 'months', label: 'Months down' }
+  { id: 'line', label: 'Line' },
+  { id: 'grid', label: 'Weekly' },
+  { id: 'months', label: 'Monthly' }
 ];
 
 /* -------------------------------------------------------------------------- */
@@ -131,7 +131,7 @@ function monthStarts(startDay, endDay) {
 export class WeightMode extends Mode {
   static id = 'weight';
   static label = 'Weight';
-  static description = 'Body weight trend from Home Assistant';
+  static description = 'Current weight trend from Home Assistant';
 
   constructor(context) {
     super(context);
@@ -171,27 +171,28 @@ export class WeightMode extends Mode {
       },
       {
         keys: ['l', 'L'],
-        label: 'Shaded line',
+        label: 'Line',
+        description: '365-day shaded line',
         hint: 'L',
         action: () => this._setStyle('line')
       },
       {
         keys: ['g', 'G'],
-        label: `${GRID_MONTHS}-month grid`,
-        description: 'Months left to right',
+        label: 'Weekly',
+        description: '6-month grid, months across',
         hint: 'G',
         action: () => this._setStyle('grid')
       },
       {
         keys: ['v', 'V'],
-        label: `${GRID_MONTHS}-month rows`,
-        description: 'Months top to bottom',
+        label: 'Monthly',
+        description: '6-month rows, months down',
         hint: 'V',
         action: () => this._setStyle('months')
       },
       {
         keys: ['s', 'S'],
-        label: 'Cycle chart style',
+        label: 'Cycle view',
         hint: 'S',
         action: () => this._cycleStyle(1)
       },
@@ -263,13 +264,12 @@ export class WeightMode extends Mode {
 
   _build() {
     this.el = el('section', 'weight');
-    this.el.setAttribute('aria-label', 'Body weight trend');
+    this.el.setAttribute('aria-label', 'Current weight trend');
     this.el.innerHTML = `
       <header class="weight-head">
         <div class="weight-headline">
           <div class="weight-kicker">
-            <span class="weight-kicker-text">Body Weight</span>
-            <span class="weight-period"></span>
+            <span class="weight-kicker-text">Current Weight</span>
             <span class="weight-source" hidden></span>
           </div>
           <div class="weight-now">
@@ -307,11 +307,10 @@ export class WeightMode extends Mode {
           <span class="weight-legend-ramp"></span>
           <span class="weight-legend-label">Heavier</span>
         </span>
-        <span class="weight-hint">L line · G grid · V months · S cycle · ← → inspect</span>
+        <span class="weight-hint">L line · G weekly · V monthly · S cycle · ← → inspect</span>
       </footer>
     `;
 
-    this.periodEl = this.el.querySelector('.weight-period');
     this.sourceEl = this.el.querySelector('.weight-source');
     this.valueEl = this.el.querySelector('.weight-value');
     this.unitEl = this.el.querySelector('.weight-unit');
@@ -516,7 +515,6 @@ export class WeightMode extends Mode {
     this.legendEl.hidden = style.id === 'line';
 
     if (!series) {
-      this.periodEl.textContent = '';
       this.valueEl.textContent = '—';
       this.unitEl.textContent = '';
       this.unitEl.hidden = true;
@@ -527,10 +525,6 @@ export class WeightMode extends Mode {
       this.statEls.max.textContent = '—';
       return;
     }
-
-    this.periodEl.textContent = this.styleKey === 'line'
-      ? `Last ${series.days} days`
-      : `Last ${GRID_MONTHS} months`;
 
     if (series.latest && series.latest.value != null) {
       this.valueEl.textContent = formatWeight(series.latest.value);
@@ -558,15 +552,12 @@ export class WeightMode extends Mode {
     this.statEls.avg.textContent = formatWeight(series.avg);
     this.statEls.max.textContent = formatWeight(series.max);
 
-    this.sourceEl.hidden = false;
     if (series.source === 'demo') {
+      this.sourceEl.hidden = false;
       this.sourceEl.textContent = 'Demo data';
-      this.sourceEl.classList.add('is-demo');
       this.sourceEl.title = 'Set HA_URL/HA_TOKEN in .env and weight.entityId in runtime/config.js';
     } else {
-      this.sourceEl.textContent = 'Home Assistant';
-      this.sourceEl.classList.remove('is-demo');
-      this.sourceEl.title = `${series.entityId || ''} · ${series.transport}`;
+      this.sourceEl.hidden = true;
     }
 
     this.chartEl.setAttribute(
@@ -634,7 +625,7 @@ export class WeightMode extends Mode {
   }
 
   /* ---------------------------------------------------------------------- */
-  /* Shaded line                                                            */
+  /* Line                                                                   */
   /* ---------------------------------------------------------------------- */
 
   _renderLine() {
@@ -873,7 +864,7 @@ export class WeightMode extends Mode {
   }
 
   /* ---------------------------------------------------------------------- */
-  /* Six-month calendar grid                                                */
+  /* Weekly calendar grid (months across)                                   */
   /* ---------------------------------------------------------------------- */
 
   _renderGrid() {
@@ -983,7 +974,7 @@ export class WeightMode extends Mode {
   }
 
   /* ---------------------------------------------------------------------- */
-  /* Six-month rows (months top to bottom)                                  */
+  /* Monthly calendar grid (months top to bottom)                           */
   /* ---------------------------------------------------------------------- */
 
   _renderMonthRows() {

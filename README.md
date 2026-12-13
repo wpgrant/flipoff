@@ -19,7 +19,7 @@ fork keeps that experience and adds:
 - A calendar-style **Word of the Day** mode with a generated 100k-word
   dictionary list alongside the original **Flipboard**
 - A **Weight** mode that charts a Home Assistant weight sensor over the last
-  365 days, with a shaded line and two 6-month calendar views
+  365 days, with Line, Weekly and Monthly views
 - A clean `js/core/` + `js/modes/` structure for adding more modes
 
 Everything is still pure vanilla HTML/CSS/JS — no build tools, no npm, no
@@ -130,9 +130,9 @@ Three views are built in:
 
 | View | Range | Look |
 |------|-------|------|
-| Shaded line | Last 365 days | Glowing area line with high/low/average guides and a selected-day tooltip |
-| Months across | Last 6 months | Calendar grid with weeks as columns, weekdays as rows, and the weight printed in each day box |
-| Months down | Last 6 months | One month per row, day-of-month across, with the weight printed in each day box |
+| Line | Last 365 days | Glowing area line with high/low/average guides and a selected-day tooltip |
+| Weekly | Last 6 months | Calendar grid with weeks as columns, weekdays as rows, and the weight printed in each day box |
+| Monthly | Last 6 months | One month per row, day-of-month across, with the weight printed in each day box |
 
 The calendar views use the same color ramp: cool blue for the lowest weights,
 warm red for the highest. The 365-day line is the full-year trend; both
@@ -146,16 +146,16 @@ change from the previous reading.
 |-----|--------|
 | `Arrow Right` | Next day |
 | `Arrow Left` | Previous day |
-| `L` | Shaded line (365 days) |
-| `G` | Months across (6-month grid) |
-| `V` | Months down (6-month rows) |
-| `S` | Cycle all three views |
+| `L` | Line (365 days) |
+| `G` | Weekly (6-month grid) |
+| `V` | Monthly (6-month rows) |
+| `S` | Cycle view |
 | `R` | Refresh data now |
 | `T` | Jump to today |
 
 The chosen view is remembered in `localStorage`. Set `weight.style` in
-`runtime/config.js` to override it (`'line'`, `'grid'` or `'months'`), or link
-straight to the mode with `?mode=weight`.
+`runtime/config.js` to override it (`'line'` = Line, `'grid'` = Weekly,
+`'months'` = Monthly), or link straight to the mode with `?mode=weight`.
 
 ## Home Assistant Integration
 
