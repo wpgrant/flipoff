@@ -4,13 +4,13 @@
  * Sources, in order of preference:
  *   1. Home Assistant long-term statistics via the `recorder.get_statistics`
  *      service call over REST. This returns a full year after the recorder's
- *      raw state history (~10 days) has been purged, and works through a
- *      token-free reverse proxy.
- *   2. The same long-term statistics over the Home Assistant WebSocket API.
- *      Kept as a fallback for older Home Assistant versions and for direct
- *      URL + token setups.
- *   3. Home Assistant REST history, which is useful for recent data.
- *   4. Generated demo data when no Home Assistant connection is configured.
+ *      raw state history (~10 days) has been purged.
+ *   2. Home Assistant REST history, which is useful for recent data.
+ *   3. Generated demo data when no proxy is configured.
+ *
+ * All Home Assistant requests go through the same-origin `/ha/` reverse proxy
+ * (configured in nginx). The browser never sees the access token; nginx adds
+ * the Authorization header from the HA_TOKEN environment variable.
  *
  * A statistics sensor exists when the source sensor has a state_class such as
  * `measurement` (most smart scales do). Statistics are stored as daily means,
@@ -194,12 +194,7 @@ export function buildSeries({
 /* -------------------------------------------------------------------------- */
 
 function getBase(config) {
-  return String(config.proxyUrl || config.url || '').replace(/\/+$/, '');
-}
-
-function getHeaders(config) {
-  if (config.proxyUrl) return {};
-  return config.token ? { Authorization: `Bearer ${config.token}` } : {};
+  return String(config.proxyUrl || '').replace(/\/+$/, '');
 }
 
 async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
@@ -212,12 +207,12 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
   }
 }
 
-async function fetchUnit(config, base, headers) {
+async function fetchUnit(config, base) {
   const fallback = config.unit || 'lb';
   try {
     const response = await fetchWithTimeout(
       `${base}/api/states/${encodeURIComponent(config.entityId)}`,
-      { headers, cache: 'no-store' },
+      { cache: 'no-store' },
       8000
     );
     if (!response.ok) return fallback;
@@ -232,7 +227,6 @@ async function fetchUnit(config, base, headers) {
 /** REST history. Only covers the recorder's retention window (~10 days). */
 export async function fetchHistorySeries(config) {
   const base = getBase(config);
-  const headers = getHeaders(config);
   const days = config.days || 365;
   const end = new Date();
   const start = addDays(startOfDay(end), -(days - 1));
@@ -247,9 +241,9 @@ export async function fetchHistorySeries(config) {
 
   let response;
   try {
-    response = await fetchWithTimeout(url, { headers, cache: 'no-store' });
+    response = await fetchWithTimeout(url, { cache: 'no-store' });
   } catch (error) {
-    throw new Error('Could not reach Home Assistant');
+    throw new Error('Could not reach Home Assistant through /ha');
   }
 
   if (response.status === 401) throw new Error('Home Assistant rejected the token');
@@ -274,7 +268,7 @@ export async function fetchHistorySeries(config) {
     );
   }
 
-  const unit = await fetchUnit(config, base, headers);
+  const unit = await fetchUnit(config, base);
   return buildSeries({
     readings,
     days,
@@ -333,7 +327,7 @@ export async function fetchStatisticsService(config) {
   const days = config.days || 365;
   const end = new Date();
   const start = addDays(startOfDay(end), -(days - 1));
-  const headers = { ...getHeaders(config), 'Content-Type': 'application/json' };
+  const headers = { 'Content-Type': 'application/json' };
 
   let response;
   try {
@@ -354,7 +348,7 @@ export async function fetchStatisticsService(config) {
       20000
     );
   } catch (error) {
-    throw new Error('Could not reach Home Assistant');
+    throw new Error('Could not reach Home Assistant through /ha');
   }
 
   if (response.status === 401) throw new Error('Home Assistant rejected the token');
@@ -376,7 +370,7 @@ export async function fetchStatisticsService(config) {
     );
   }
 
-  const unit = await fetchUnit(config, base, getHeaders(config));
+  const unit = await fetchUnit(config, base);
   return buildSeries({
     readings,
     days,
@@ -386,153 +380,6 @@ export async function fetchStatisticsService(config) {
     transport: 'statistics',
     entityId: config.entityId
   });
-}
-
-function toWebSocketUrl(url) {
-  const base = String(url).replace(/\/+$/, '');
-  if (/^wss?:\/\//i.test(base)) return `${base}/api/websocket`;
-  const parsed = new URL(base, window.location.href);
-  parsed.protocol = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
-  parsed.search = '';
-  parsed.hash = '';
-  return `${parsed.toString().replace(/\/+$/, '')}/api/websocket`;
-}
-
-function requestStatistics(wsUrl, token, payload) {
-  return new Promise((resolve, reject) => {
-    let socket;
-    let settled = false;
-
-    const finish = (error, result) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      if (socket) {
-        try {
-          socket.close();
-        } catch (closeError) {
-          // Ignore.
-        }
-      }
-      if (error) reject(error);
-      else resolve(result);
-    };
-
-    const timer = setTimeout(
-      () => finish(new Error('Home Assistant statistics request timed out')),
-      20000
-    );
-
-    try {
-      socket = new WebSocket(wsUrl);
-    } catch (error) {
-      finish(new Error('Could not open a Home Assistant WebSocket'));
-      return;
-    }
-
-    socket.onmessage = (event) => {
-      let message;
-      try {
-        message = JSON.parse(event.data);
-      } catch (error) {
-        return;
-      }
-
-      if (message.type === 'auth_required') {
-        socket.send(JSON.stringify({ type: 'auth', access_token: token }));
-        return;
-      }
-
-      if (message.type === 'auth_invalid') {
-        finish(new Error(message.message || 'Home Assistant rejected the token'));
-        return;
-      }
-
-      if (message.type === 'auth_ok') {
-        socket.send(JSON.stringify({
-          id: 1,
-          ...payload,
-          type: 'recorder/statistics_during_period'
-        }));
-        return;
-      }
-
-      if (message.type === 'result' && message.id === 1) {
-        if (!message.success) {
-          finish(new Error(
-            (message.error && message.error.message) || 'Statistics request failed'
-          ));
-          return;
-        }
-        finish(null, message.result);
-      }
-    };
-
-    socket.onerror = () => finish(new Error('Could not reach Home Assistant'));
-    socket.onclose = () => {
-      if (!settled) finish(new Error('Home Assistant connection closed'));
-    };
-  });
-}
-
-/** Long-term statistics over the WebSocket API. Requires url + token. */
-export async function fetchStatisticsWebSocket(config) {
-  if (!config.url || !config.token) {
-    throw new Error('Long-term statistics need weight.url and weight.token');
-  }
-
-  const days = config.days || 365;
-  const end = new Date();
-  const start = addDays(startOfDay(end), -(days - 1));
-
-  const result = await requestStatistics(
-    toWebSocketUrl(config.url),
-    config.token,
-    {
-      start_time: start.toISOString(),
-      end_time: end.toISOString(),
-      statistic_ids: [config.entityId],
-      period: 'day',
-      types: ['mean']
-    }
-  );
-
-  const readings = rowsToReadings(
-    extractStatisticsRows(result, config.entityId)
-  );
-
-  if (!readings.length) {
-    throw new Error(
-      `No long-term statistics for ${config.entityId}. Give the sensor a state_class such as measurement.`
-    );
-  }
-
-  const unit = await fetchUnit(config, getBase(config), getHeaders(config));
-  return buildSeries({
-    readings,
-    days,
-    end,
-    unit,
-    source: 'homeassistant',
-    transport: 'statistics',
-    entityId: config.entityId
-  });
-}
-
-/** Statistics: REST service call first, WebSocket for direct setups. */
-export async function fetchStatisticsSeries(config) {
-  try {
-    return await fetchStatisticsService(config);
-  } catch (serviceError) {
-    if (config.url && config.token && !config.proxyUrl) {
-      try {
-        return await fetchStatisticsWebSocket(config);
-      } catch (socketError) {
-        throw new Error(`${serviceError.message} (${socketError.message})`);
-      }
-    }
-    throw serviceError;
-  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -553,12 +400,12 @@ export async function loadWeightSeries(config = {}) {
 
   const source = config.source || 'auto';
   if (source === 'history') return fetchHistorySeries(config);
-  if (source === 'statistics') return fetchStatisticsSeries(config);
+  if (source === 'statistics') return fetchStatisticsService(config);
 
   // Auto: prefer long-term statistics, then fall back to raw history.
   let statsError = null;
   try {
-    return await fetchStatisticsSeries(config);
+    return await fetchStatisticsService(config);
   } catch (error) {
     statsError = error;
   }

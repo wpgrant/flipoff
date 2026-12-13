@@ -1,4 +1,8 @@
 // FlipOff runtime configuration. Edit this file per deployment.
+//
+// This file is served to the browser. Never put an access token here.
+// Home Assistant credentials live in the HA_TOKEN environment variable, and
+// nginx injects them into the /ha/ proxy (see compose.yaml and nginx/).
 window.FLIPOFF_CONFIG = {
   // 'flipboard', 'wordoftheday' or 'weight'. Remove to restore the last mode.
   startMode: 'flipboard',
@@ -8,18 +12,9 @@ window.FLIPOFF_CONFIG = {
     wordle: false
   },
   weight: {
-    // Leave url/entityId empty to show realistic demo data.
-    //
-    // Direct access: Home Assistant base URL + a long-lived access token.
-    // url: 'http://homeassistant.local:8123'
-    // token: '...'
-    //
-    // Recommended: run Home Assistant behind a reverse proxy that injects the
-    // token, then set proxyUrl instead. This keeps the token out of the browser.
-    // proxyUrl: '/ha'
-    url: '',
-    token: '',
-    proxyUrl: '',
+    // The nginx reverse proxy that injects the Home Assistant token.
+    // Remove to fall back to demo data.
+    proxyUrl: '/ha',
     // Weight sensor, e.g. 'sensor.scale_weight'. The sensor needs a
     // state_class such as `measurement` so Home Assistant stores long-term
     // statistics (raw history is purged after ~10 days by default).

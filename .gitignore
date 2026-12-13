@@ -3,3 +3,6 @@ scripts/.dict-cache.jsonl
 __pycache__/
 *.py[cod]
 *$py.class
+.env
+.env.*
+!.env.example

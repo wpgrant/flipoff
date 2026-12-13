@@ -28,17 +28,22 @@ external dependencies.
 ## Quick Start
 
 1. Clone the repo
-2. Run `docker compose up -d`
-3. Open `http://localhost:8080` (or the host's address) on the display
+2. `cp .env.example .env` and fill in `HA_URL` / `HA_TOKEN`
+3. Run `docker compose up -d`
+4. Open `http://localhost:8080` (or the host's address) on the display
 
 Stop the website with `docker compose down`. The site files are mounted read-only
 into the Nginx container, so changes are served without rebuilding an image.
 
 ```bash
-# Alternatively, serve locally without Docker:
+# Alternatively, serve the static site locally without Docker:
 python3 -m http.server 8080
 # Then open http://localhost:8080
 ```
+
+The Docker setup is the supported path because it provides the `/ha/` proxy
+that keeps the Home Assistant token out of the browser. If you run the static
+site without Docker, you need to provide your own reverse proxy for `/ha/`.
 
 ## Runtime Configuration
 
@@ -52,9 +57,7 @@ window.FLIPOFF_CONFIG = {
     wordle: false
   },
   weight: {
-    url: '',
-    token: '',
-    proxyUrl: '',
+    proxyUrl: '/ha',
     entityId: '',
     source: 'auto',
     days: 365,
@@ -70,9 +73,9 @@ window.FLIPOFF_CONFIG = {
   restore the last selected mode.
 - `wordOfTheDay.wordle`: `true` to start with 5-letter Wordle words, `false` to
   force them off. Remove it to use the saved in-app toggle.
-- `weight.*`: Home Assistant connection and chart settings. Leave `url` and
-  `entityId` empty to show demo data. See
-  [Home Assistant Integration](#home-assistant-integration).
+- `weight.*`: chart settings. Home Assistant credentials come from `.env`
+  (`HA_URL`, `HA_TOKEN`), not this file. Remove `proxyUrl` to show demo data.
+  See [Home Assistant Integration](#home-assistant-integration).
 
 Values in this file take precedence over saved in-app choices. Remove a
 property to let the display remember its own setting.
@@ -164,53 +167,69 @@ smart scales have one). If statistics are unavailable, the mode falls back to
 raw history for the recent window.
 
 Statistics are fetched with the `recorder.get_statistics` service call over
-REST, the same data the Energy dashboard uses. A direct setup can also fall
-back to the WebSocket statistics API.
+REST, the same data the Energy dashboard uses.
 
-### Option A: Direct connection
+All Home Assistant traffic goes through the same-origin `/ha/` reverse proxy.
+nginx injects the access token from the `HA_TOKEN` environment variable, so the
+token is never written into `runtime/config.js` or any other file under the web
+root.
+
+### Configure
 
 1. In Home Assistant, create a long-lived access token from your user profile.
-2. Set `weight.url`, `weight.token` and `weight.entityId` in
-   `runtime/config.js`.
-3. Leave `weight.source` as `'auto'`, or force `'statistics'`.
+2. On the machine running FlipOff, copy the example env file:
+   ```bash
+   cp .env.example .env
+   ```
+3. Fill in `.env`:
+   ```bash
+   HA_URL=https://ha.billgrant.org
+   HA_TOKEN=your-long-lived-token
+   ```
+   `HA_URL` is the Home Assistant base URL only: no trailing slash, no `/api`,
+   and no dashboard path.
+4. Set the weight entity in `runtime/config.js`:
+   ```js
+   weight: {
+     proxyUrl: '/ha',
+     entityId: 'sensor.scale_weight',
+     source: 'auto'
+   }
+   ```
+5. Recreate the container so the environment and nginx template take effect:
+   ```bash
+   docker compose up -d --force-recreate
+   ```
+6. Hard-reload the page.
 
-The token is sent by the browser, so keep the display on a trusted network and
-never commit a real token to a public repository.
+`compose.yaml` passes `HA_URL` and `HA_TOKEN` into the nginx container and
+mounts `nginx/default.conf.template` over the default site config. At startup,
+the nginx entrypoint substitutes those variables and writes the real proxy
+config to `/etc/nginx/conf.d/default.conf`, which is outside the web root.
 
-### Option B: Reverse proxy (recommended)
+### Security notes
 
-Put Home Assistant behind the same origin as FlipOff and inject the token on
-the server. For nginx, proxy `/ha/` and add the token:
-
-```nginx
-location /ha/ {
-    proxy_pass http://homeassistant.local:8123/;
-    proxy_set_header Authorization "Bearer YOUR_LONG_LIVED_TOKEN";
-    proxy_set_header Host $host;
-}
-```
-
-Then configure only the proxy path and entity:
-
-```js
-weight: {
-  proxyUrl: '/ha',
-  entityId: 'sensor.scale_weight'
-}
-```
-
-The browser never sees the token, and same-origin requests avoid CORS. The
-proxy must forward POST requests and the `Authorization` header. With the
-bundled `nginx:alpine` container, add this `location` to the nginx config (or
-mount a custom config over the default).
+- `.env` is gitignored, and nginx denies dotfiles, so it cannot be fetched at
+  `/.env`.
+- The proxy only allows the three endpoints the mode uses: the statistics
+  service, a single entity's current state, and recent history. All other
+  Home Assistant API paths are blocked.
+- `runtime/config.js` is public. The app explicitly ignores any `url` or
+  `token` properties there; credentials belong in `.env`.
+- The browser only calls `/ha/api/...`. It never sends an Authorization header,
+  so the token does not appear in JavaScript, dev tools, or page source.
+- Anyone with access to `docker inspect`, `docker compose config`, or the host
+  environment can read the token. For stronger isolation, use Docker secrets or
+  an external secret store and adapt the nginx template.
+- If the container cannot resolve `HA_URL` (for example an mDNS `.local` name),
+  use the host's IP address instead.
+- If you previously put a token in `runtime/config.js`, remove it and rotate
+  the token in Home Assistant, since that file is public.
+- Because requests are same-origin, the direct-connection CORS issues and
+  mixed-content restrictions no longer apply.
 
 ### Notes
 
-- **CORS**: Direct requests need Home Assistant to allow the display's origin
-  (`cors_allowed_origins`). The proxy path avoids this.
-- **Mixed content**: If the display is served over HTTPS, Home Assistant must
-  also be HTTPS (or behind the HTTPS proxy). Browsers block HTTP requests from
-  HTTPS pages.
 - **Units**: the unit comes from the entity's current state; `weight.unit` is
   only a fallback.
 - **Refresh**: `weight.refreshMinutes` controls re-fetching (default 60).
@@ -243,10 +262,13 @@ word.
 ```
 flipoff/
   index.html                   — Single-page app
-  compose.yaml                 — Docker Compose service
+  compose.yaml                 — Docker Compose service (HA env + nginx template)
+  .env.example                 — Example HA_URL / HA_TOKEN; copy to .env
+  nginx/
+    default.conf.template      — nginx site config with the /ha/ proxy
   README-orig.md               — Original FlipOff README
   runtime/
-    config.js                  — Runtime configuration (edit per deployment)
+    config.js                  — Runtime configuration (never put tokens here)
   css/
     reset.css                  — CSS reset
     layout.css                 — Page layout

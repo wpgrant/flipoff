@@ -3,6 +3,12 @@ services:
     image: nginx:alpine
     ports:
       - "8080:80"
+    environment:
+      # Home Assistant base URL: no trailing slash, no /api or dashboard path.
+      # Set these in .env (see .env.example), not in runtime/config.js.
+      HA_URL: ${HA_URL:-http://127.0.0.1:8123}
+      HA_TOKEN: ${HA_TOKEN:-}
     volumes:
       - .:/usr/share/nginx/html:ro
+      - ./nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
     restart: unless-stopped

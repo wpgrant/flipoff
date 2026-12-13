@@ -495,7 +495,7 @@ export class WeightMode extends Mode {
       title.textContent = 'Weight data unavailable';
       detail.textContent = this._error.message;
       const hint = el('div', 'weight-state-hint');
-      hint.textContent = 'Press R to retry · check runtime/config.js';
+      hint.textContent = 'Press R to retry · check .env and the /ha proxy';
       state.append(title, detail, hint);
       this.chartEl.appendChild(state);
       return;
@@ -562,7 +562,7 @@ export class WeightMode extends Mode {
     if (series.source === 'demo') {
       this.sourceEl.textContent = 'Demo data';
       this.sourceEl.classList.add('is-demo');
-      this.sourceEl.title = 'Add Home Assistant settings to runtime/config.js';
+      this.sourceEl.title = 'Set HA_URL/HA_TOKEN in .env and weight.entityId in runtime/config.js';
     } else {
       this.sourceEl.textContent = 'Home Assistant';
       this.sourceEl.classList.remove('is-demo');

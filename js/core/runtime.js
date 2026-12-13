@@ -11,10 +11,8 @@ const DEFAULTS = {
     wordle: null
   },
   weight: {
-    url: '',
-    token: '',
-    entityId: '',
     proxyUrl: '',
+    entityId: '',
     source: 'auto',
     days: 365,
     refreshMinutes: 60,
@@ -69,7 +67,12 @@ export function getRuntimeConfig() {
   const raw = (typeof window !== 'undefined' && window.FLIPOFF_CONFIG) || {};
   const wordOfTheDay = raw.wordOfTheDay || {};
   const wordle = wordOfTheDay.wordle;
-  const weight = raw.weight || {};
+  const rawWeight = raw.weight && typeof raw.weight === 'object' ? raw.weight : {};
+  // Never accept credentials from the browser-served config file. Home
+  // Assistant access goes through the `/ha/` proxy, which injects the token.
+  const weight = { ...rawWeight };
+  delete weight.url;
+  delete weight.token;
 
   cached = {
     ...DEFAULTS,
@@ -85,8 +88,6 @@ export function getRuntimeConfig() {
     weight: {
       ...DEFAULTS.weight,
       ...weight,
-      url: toString(weight.url),
-      token: toString(weight.token),
       entityId: toString(weight.entityId),
       proxyUrl: toString(weight.proxyUrl),
       source: toChoice(weight.source, WEIGHT_SOURCES, DEFAULTS.weight.source),
