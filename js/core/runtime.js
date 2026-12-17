@@ -24,6 +24,15 @@ const DEFAULTS = {
     unit: 'lb',
     style: null,
     demo: false
+  },
+  weather: {
+    proxyUrl: '',
+    insideEntityIds: [],
+    outsideEntityId: '',
+    weatherEntityId: '',
+    refreshMinutes: 15,
+    unit: '°F',
+    demo: false
   }
 };
 
@@ -67,6 +76,16 @@ function toInteger(value, fallback, min, max) {
   return Math.min(max, Math.max(min, Math.round(number)));
 }
 
+function normalizeEntityIds(value) {
+  if (!Array.isArray(value)) return [];
+  const ids = [];
+  for (const item of value) {
+    const id = toString(item);
+    if (id && !ids.includes(id)) ids.push(id);
+  }
+  return ids;
+}
+
 function toChoice(value, choices, fallback) {
   if (typeof value !== 'string') return fallback;
   const choice = value.trim().toLowerCase();
@@ -86,11 +105,15 @@ export function getRuntimeConfig() {
     ? raw.modeCycle
     : {};
   const rawWeight = raw.weight && typeof raw.weight === 'object' ? raw.weight : {};
+  const rawWeather = raw.weather && typeof raw.weather === 'object' ? raw.weather : {};
   // Never accept credentials from the browser-served config file. Home
   // Assistant access goes through the `/ha/` proxy, which injects the token.
   const weight = { ...rawWeight };
   delete weight.url;
   delete weight.token;
+  const weather = { ...rawWeather };
+  delete weather.url;
+  delete weather.token;
 
   cached = {
     ...DEFAULTS,
@@ -137,6 +160,24 @@ export function getRuntimeConfig() {
       demo: weight.demo === undefined
         ? false
         : Boolean(toBoolean(weight.demo))
+    },
+    weather: {
+      ...DEFAULTS.weather,
+      ...weather,
+      proxyUrl: toString(weather.proxyUrl),
+      insideEntityIds: normalizeEntityIds(weather.insideEntityIds),
+      outsideEntityId: toString(weather.outsideEntityId),
+      weatherEntityId: toString(weather.weatherEntityId),
+      refreshMinutes: toInteger(
+        weather.refreshMinutes,
+        DEFAULTS.weather.refreshMinutes,
+        1,
+        1440
+      ),
+      unit: toString(weather.unit) || DEFAULTS.weather.unit,
+      demo: weather.demo === undefined
+        ? false
+        : Boolean(toBoolean(weather.demo))
     }
   };
 
