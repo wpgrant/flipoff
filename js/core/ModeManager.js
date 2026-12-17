@@ -15,6 +15,9 @@ export class ModeManager {
     this.modes = new Map();
     this.active = null;
     this.activeId = null;
+    this.cycle = getRuntimeConfig().modeCycle;
+    this._cycleTimer = null;
+    this._rotating = false;
   }
 
   register(ModeClass) {
@@ -34,7 +37,10 @@ export class ModeManager {
   }
 
   start(id) {
-    if (id === this.activeId) return;
+    if (id === this.activeId) {
+      if (this._rotating) this._scheduleCycle();
+      return;
+    }
 
     const ModeClass = this.modes.get(id);
     if (!ModeClass) return;
@@ -59,6 +65,83 @@ export class ModeManager {
     }
 
     if (this.onChange) this.onChange(this.active);
+    if (this._rotating) this._scheduleCycle();
+  }
+
+  /** Registered modes from the runtime cycle configuration, in order. */
+  cycleModes() {
+    const configured = Array.isArray(this.cycle.modes) ? this.cycle.modes : [];
+    return configured.filter((id) => this.has(id));
+  }
+
+  isRotating() {
+    return this._rotating;
+  }
+
+  startRotation() {
+    if (this._rotating) return true;
+
+    const modes = this.cycleModes();
+    if (modes.length < 2) return false;
+
+    this._rotating = true;
+    if (!modes.includes(this.activeId)) {
+      this.start(modes[0]);
+    } else {
+      this._scheduleCycle();
+    }
+    return true;
+  }
+
+  stopRotation() {
+    this._rotating = false;
+    if (this._cycleTimer) {
+      clearTimeout(this._cycleTimer);
+      this._cycleTimer = null;
+    }
+  }
+
+  toggleRotation() {
+    if (this._rotating) {
+      this.stopRotation();
+      return { enabled: false, unavailable: false };
+    }
+
+    const enabled = this.startRotation();
+    return { enabled, unavailable: !enabled };
+  }
+
+  startConfiguredRotation() {
+    if (this.cycle.enabled) this.startRotation();
+  }
+
+  _scheduleCycle() {
+    if (this._cycleTimer) {
+      clearTimeout(this._cycleTimer);
+      this._cycleTimer = null;
+    }
+    if (!this._rotating) return;
+
+    const seconds = this.cycle.intervalSeconds || 30;
+    this._cycleTimer = setTimeout(() => {
+      this._cycleTimer = null;
+      this._advanceCycle();
+    }, seconds * 1000);
+  }
+
+  _advanceCycle() {
+    if (!this._rotating) return;
+
+    const modes = this.cycleModes();
+    if (modes.length < 2) {
+      this.stopRotation();
+      return;
+    }
+
+    const index = modes.indexOf(this.activeId);
+    const next = modes[(index + 1) % modes.length];
+    this.start(next);
+    this._scheduleCycle();
   }
 
   /** Runtime config wins, then the saved mode, then the first registered mode. */

@@ -53,6 +53,11 @@ starts, so you can edit it per deployment without rebuilding anything.
 ```js
 window.FLIPOFF_CONFIG = {
   startMode: 'flipboard',
+  modeCycle: {
+    modes: ['flipboard', 'wordoftheday', 'weight'],
+    intervalSeconds: 30,
+    enabled: false
+  },
   wordOfTheDay: {
     wordle: false
   },
@@ -71,6 +76,10 @@ window.FLIPOFF_CONFIG = {
 
 - `startMode`: `'flipboard'`, `'wordoftheday'` or `'weight'`. Remove it to
   restore the last selected mode.
+- `modeCycle`: automatic mode rotation. `modes` lists the modes in order,
+  `intervalSeconds` sets the delay between switches (minimum 5), and
+  `enabled: true` starts cycling automatically. Press `C` to toggle it at
+  runtime.
 - `wordOfTheDay.wordle`: `true` to start with 5-letter Wordle words, `false` to
   force them off. Remove it to use the saved in-app toggle.
 - `weight.*`: chart settings. Home Assistant credentials come from `.env`
@@ -89,6 +98,22 @@ copy of this file or mount a per-environment version over it.
 Use the **M** button in the bottom-left corner to open the mode picker. The
 selected mode is remembered in `localStorage`. `runtime/config.js` sets the
 starting mode; remove `startMode` there to restore the last selected mode.
+
+### Automatic Mode Cycling
+
+`runtime/config.js` defines which modes are included and how long to wait:
+
+```js
+modeCycle: {
+  modes: ['flipboard', 'wordoftheday', 'weight'],
+  intervalSeconds: 30,
+  enabled: false
+}
+```
+
+Press `C` to start or stop cycling. The shortcut panel shows the current state
+as `ON` or `OFF`. Modes run in the listed order, and modes that are not
+registered are skipped. Set `enabled: true` to start cycling when the app loads.
 
 ### Flipboard
 
@@ -261,6 +286,7 @@ These global shortcuts work in every mode:
 | `K` | Toggle the shortcut panel |
 | `F` | Toggle fullscreen |
 | `M` | Toggle mute |
+| `C` | Toggle automatic mode cycling |
 | `Escape` | Exit fullscreen / close panels |
 
 The **K** button (or the `K` key) shows the shortcuts for the active mode plus

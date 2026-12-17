@@ -25,6 +25,14 @@ export class KeyboardController {
         action: () => this._toggleMute()
       },
       {
+        keys: ['c', 'C'],
+        label: 'Cycle modes',
+        description: 'Automatically switch between configured modes',
+        hint: 'C',
+        active: this.modeManager.isRotating(),
+        action: () => this._toggleModeCycle()
+      },
+      {
         keys: ['k', 'K'],
         label: 'Keyboard shortcuts',
         hint: 'K',
@@ -82,6 +90,15 @@ export class KeyboardController {
   _toggleMute() {
     const muted = this.soundEngine.toggleMute();
     showToast(muted ? 'Sound off' : 'Sound on');
+  }
+
+  _toggleModeCycle() {
+    const result = this.modeManager.toggleRotation();
+    if (result.unavailable) {
+      showToast('Configure at least two modes to cycle');
+      return;
+    }
+    showToast(result.enabled ? 'Mode cycling on' : 'Mode cycling off');
   }
 
   _toggleFullscreen() {

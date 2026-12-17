@@ -6,6 +6,14 @@
 window.FLIPOFF_CONFIG = {
   // 'flipboard', 'wordoftheday' or 'weight'. Remove to restore the last mode.
   startMode: 'flipboard',
+  modeCycle: {
+    // Modes included in automatic rotation, in order.
+    modes: ['flipboard', 'wordoftheday', 'weight'],
+    // Seconds between each switch.
+    intervalSeconds: 30,
+    // Start cycling automatically. Press C to toggle it at runtime.
+    enabled: false
+  },
   wordOfTheDay: {
     // true for 5-letter Wordle words, false to force them off.
     // Remove to use the saved in-app toggle.
