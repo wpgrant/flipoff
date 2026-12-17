@@ -390,8 +390,12 @@ export async function loadWeightSeries(config = {}) {
   const days = config.days || 365;
   const unit = config.unit || 'lb';
 
-  if (config.demo || !getBase(config)) {
+  if (config.demo) {
     return generateDemoSeries({ days, unit });
+  }
+
+  if (!getBase(config)) {
+    throw new Error('Set weight.proxyUrl to the /ha proxy');
   }
 
   if (!config.entityId) {

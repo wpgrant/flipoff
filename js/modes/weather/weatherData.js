@@ -208,8 +208,16 @@ export async function loadWeather(config = {}) {
   const outsideId = config.outsideEntityId || '';
   const weatherId = config.weatherEntityId || '';
 
-  if (config.demo || !base || (!insideIds.length && !outsideId && !weatherId)) {
+  if (config.demo) {
     return demoWeather(config);
+  }
+  if (!base) {
+    throw new Error('Set weather.proxyUrl to the /ha proxy');
+  }
+  if (!insideIds.length && !outsideId && !weatherId) {
+    throw new Error(
+      'Set weather.insideEntityIds, weather.outsideEntityId or weather.weatherEntityId'
+    );
   }
 
   const insideResults = await Promise.allSettled(

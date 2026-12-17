@@ -94,10 +94,10 @@ window.FLIPOFF_CONFIG = {
 - `wordOfTheDay.wordle`: `true` to start with 5-letter Wordle words, `false` to
   force them off. Remove it to use the saved in-app toggle.
 - `weight.*`: chart settings. Home Assistant credentials come from `.env`
-  (`HA_URL`, `HA_TOKEN`), not this file. Remove `proxyUrl` to show demo data.
-  See [Home Assistant Integration](#home-assistant-integration).
+  (`HA_URL`, `HA_TOKEN`), not this file. Set `weight.demo: true` to preview
+  demo data. See [Home Assistant Integration](#home-assistant-integration).
 - `weather.*`: inside/outside temperature sensors and the weather entity used
-  for the weekly forecast. Leave the entity IDs empty to preview demo data.
+  for the weekly forecast. Set `weather.demo: true` to preview demo data.
 
 Values in this file take precedence over saved in-app choices. Remove a
 property to let the display remember its own setting.
@@ -160,9 +160,8 @@ startup state; remove `wordOfTheDay.wordle` there to use the saved toggle.
 
 ### Weight
 
-A large-type body-weight dashboard. It opens on realistic demo data until a
-Home Assistant entity is configured, so every view can be previewed
-immediately.
+A large-type body-weight dashboard. Set `weight.demo: true` to preview generated
+demo data; otherwise configure a Home Assistant weight entity.
 
 Three views are built in:
 
@@ -232,10 +231,16 @@ weather: {
 }
 ```
 
-Leave the entity IDs empty to preview demo data. If `outsideEntityId` is empty,
-the mode uses the weather entity's current temperature. The weekly view uses
-the weather entity's daily forecast (`weather.get_forecasts`, with a fallback
-to `weather.get_forecast`). The chosen view is remembered in `localStorage`.
+Set `weather.demo: true` to preview demo data; otherwise configure the
+entities below. If `outsideEntityId` is empty, the mode uses the weather
+entity's current temperature. The weekly view uses the weather entity's daily
+forecast (`weather.get_forecasts`, with a fallback to `weather.get_forecast`).
+The chosen view is remembered in `localStorage`.
+
+The Met.no (Meteorologisk institutt) integration exposes a standard Home
+Assistant weather entity, so it is compatible with this mode. Use its exact
+entity ID from **Developer Tools → States**; it commonly looks like
+`weather.forecast_home` or `weather.met_no`.
 
 ## Home Assistant Integration
 
@@ -329,11 +334,13 @@ config to `/etc/nginx/conf.d/default.conf`, which is outside the web root.
   only a fallback.
 - **Refresh**: `weight.refreshMinutes` controls re-fetching (default 60).
 - **Range**: `weight.days` accepts 30–1825 days.
-- **Demo mode**: `weight.demo: true` forces the generated demo series even when
-  Home Assistant is configured.
+- **Demo mode**: `weight.demo: true` forces the generated demo series. Demo is
+  opt-in; with demo off and missing entities, the mode reports a configuration
+  error instead of showing demo data.
 - **Weather refresh**: `weather.refreshMinutes` controls re-fetching (default 15).
 - **Weather demo**: `weather.demo: true` forces the demo temperatures and
-  forecast.
+  forecast. Demo is opt-in; with demo off and no configured entities, the mode
+  reports a configuration error instead.
 
 ## Keyboard Shortcuts
 

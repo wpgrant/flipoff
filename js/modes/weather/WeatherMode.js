@@ -248,10 +248,7 @@ export class WeatherMode extends Mode {
       this.stateHintEl.hidden = false;
     } else {
       this.stateTitleEl.textContent = 'Loading weather';
-      const hasEntities = this.config.insideEntityIds?.length ||
-        this.config.outsideEntityId ||
-        this.config.weatherEntityId;
-      this.stateDetailEl.textContent = this.config.demo || !hasEntities
+      this.stateDetailEl.textContent = this.config.demo
         ? 'Preparing demo data'
         : 'Connecting to Home Assistant';
       this.stateHintEl.hidden = true;
