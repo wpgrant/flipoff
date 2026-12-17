@@ -144,8 +144,11 @@ change from the previous reading.
 
 Press `N` to hide absolute weight values. While hidden, the header shows the
 distance below the period maximum instead of the current weight, the
-low/average/high stats are hidden, and chart labels, cell values, tooltips and
-the selected-day reading omit numbers. The color and trend views remain.
+low/average/high stats are hidden, and chart labels, cell values and tooltips
+omit numbers. The selected-day strip still shows the change from the previous
+reading and the selected day's distance from the period maximum. Click or hover
+a day box in the Weekly and Monthly views to inspect it. The color and trend
+views remain.
 
 | Key | Action |
 |-----|--------|

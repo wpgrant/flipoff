@@ -208,6 +208,19 @@
   color: #f87171;
 }
 
+.weight-inspect-max {
+  font-variant-numeric: tabular-nums;
+  color: #8b8578;
+}
+
+.weight-inspect-max.is-down {
+  color: #4ade80;
+}
+
+.weight-inspect-max.is-up {
+  color: #f87171;
+}
+
 /* Chart area -------------------------------------------------------------- */
 .weight-chart {
   position: relative;

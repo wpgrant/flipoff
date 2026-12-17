@@ -308,6 +308,7 @@ export class WeightMode extends Mode {
         <span class="weight-inspect-date">—</span>
         <span class="weight-inspect-value">—</span>
         <span class="weight-inspect-delta"></span>
+        <span class="weight-inspect-max" hidden></span>
       </div>
       <div class="weight-chart"></div>
       <footer class="weight-foot">
@@ -335,6 +336,7 @@ export class WeightMode extends Mode {
     this.inspectDateEl = this.el.querySelector('.weight-inspect-date');
     this.inspectValueEl = this.el.querySelector('.weight-inspect-value');
     this.inspectDeltaEl = this.el.querySelector('.weight-inspect-delta');
+    this.inspectMaxEl = this.el.querySelector('.weight-inspect-max');
     this.chartEl = this.el.querySelector('.weight-chart');
     this.styleEl = this.el.querySelector('.weight-style');
     this.legendEl = this.el.querySelector('.weight-legend');
@@ -634,10 +636,15 @@ export class WeightMode extends Mode {
 
   _updateInspect() {
     const series = this._activeSeries();
+    this.inspectMaxEl.hidden = true;
+    this.inspectMaxEl.textContent = '';
+    this.inspectMaxEl.className = 'weight-inspect-max';
+
     if (!series || !series.daily.length) {
       this.inspectDateEl.textContent = '—';
       this.inspectValueEl.textContent = '—';
       this.inspectDeltaEl.textContent = '';
+      this.inspectDeltaEl.className = 'weight-inspect-delta';
       return;
     }
 
@@ -655,14 +662,11 @@ export class WeightMode extends Mode {
       return;
     }
 
-    if (!this.showNumbers) {
-      this.inspectValueEl.textContent = '';
-      this.inspectDeltaEl.textContent = '';
-      this.inspectDeltaEl.className = 'weight-inspect-delta';
-      return;
-    }
+    this.inspectValueEl.textContent = this.showNumbers
+      ? `${formatWeight(day.value)} ${series.unit}`
+      : '';
 
-    this.inspectValueEl.textContent = `${formatWeight(day.value)} ${series.unit}`;
+    const unit = series.unit ? ` ${series.unit}` : '';
 
     let previous = null;
     for (let i = index - 1; i >= 0; i--) {
@@ -675,17 +679,28 @@ export class WeightMode extends Mode {
     if (!previous) {
       this.inspectDeltaEl.textContent = '';
       this.inspectDeltaEl.className = 'weight-inspect-delta';
-      return;
+    } else {
+      const delta = day.value - previous.value;
+      const flat = Math.abs(delta) < 0.05;
+      this.inspectDeltaEl.textContent =
+        `${flat ? '±' : delta < 0 ? '\u2212' : '+'}${Math.abs(delta).toFixed(1)}${unit} ` +
+        `vs ${formatShortDate(previous.date)}`;
+      this.inspectDeltaEl.className = 'weight-inspect-delta';
+      this.inspectDeltaEl.classList.toggle('is-down', delta < -0.05);
+      this.inspectDeltaEl.classList.toggle('is-up', delta > 0.05);
     }
 
-    const delta = day.value - previous.value;
-    const flat = Math.abs(delta) < 0.05;
-    this.inspectDeltaEl.textContent =
-      `${flat ? '±' : delta < 0 ? '\u2212' : '+'}${Math.abs(delta).toFixed(1)} ${series.unit} ` +
-      `vs ${formatShortDate(previous.date)}`;
-    this.inspectDeltaEl.className = 'weight-inspect-delta';
-    this.inspectDeltaEl.classList.toggle('is-down', delta < -0.05);
-    this.inspectDeltaEl.classList.toggle('is-up', delta > 0.05);
+    if (!this.showNumbers && series.max != null) {
+      const fromMax = day.value - series.max;
+      const flat = Math.abs(fromMax) < 0.05;
+      const down = fromMax < -0.05;
+      this.inspectMaxEl.textContent =
+        `${flat ? '±' : down ? '\u2193' : '\u2191'} ${formatWeight(Math.abs(fromMax))}${unit} from max`;
+      this.inspectMaxEl.className = 'weight-inspect-max';
+      this.inspectMaxEl.classList.toggle('is-down', down);
+      this.inspectMaxEl.classList.toggle('is-up', !down && !flat);
+      this.inspectMaxEl.hidden = false;
+    }
   }
 
   _updateSelectionVisuals() {
@@ -1047,6 +1062,11 @@ export class WeightMode extends Mode {
       if (cell) this._selectKey(cell.dataset.key);
     });
 
+    grid.addEventListener('click', (event) => {
+      const cell = event.target.closest('.weight-grid-cell[data-key]');
+      if (cell) this._selectKey(cell.dataset.key);
+    });
+
     body.append(weekdays, grid);
     wrap.append(monthsRow, body);
     this.chartEl.replaceChildren(wrap);
@@ -1129,6 +1149,11 @@ export class WeightMode extends Mode {
     });
 
     grid.addEventListener('pointerover', (event) => {
+      const cell = event.target.closest('.weight-monthrows-cell[data-key]');
+      if (cell) this._selectKey(cell.dataset.key);
+    });
+
+    grid.addEventListener('click', (event) => {
       const cell = event.target.closest('.weight-monthrows-cell[data-key]');
       if (cell) this._selectKey(cell.dataset.key);
     });
