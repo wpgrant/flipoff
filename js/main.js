@@ -40,7 +40,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  shortcutsUI.setGlobalShortcuts(() => keyboard.globalShortcuts);
+  shortcutsUI.setGlobalShortcuts(keyboard.globalShortcuts);
   shortcutsUI.onModeSelect = (id) => modeManager.start(id);
 
   // Initialize audio on first user interaction (browser autoplay policy)
@@ -67,5 +67,4 @@ document.addEventListener('DOMContentLoaded', () => {
     ? requestedMode
     : modeManager.restore();
   modeManager.start(startMode);
-  modeManager.startConfiguredRotation();
 });

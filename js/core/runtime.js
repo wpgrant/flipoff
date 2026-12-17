@@ -7,11 +7,6 @@
 const DEFAULTS = {
   // null means "not configured", so the saved in-app choice is used.
   startMode: null,
-  modeCycle: {
-    modes: [],
-    intervalSeconds: 30,
-    enabled: false
-  },
   wordOfTheDay: {
     wordle: null
   },
@@ -24,15 +19,6 @@ const DEFAULTS = {
     unit: 'lb',
     style: null,
     demo: false
-  },
-  weather: {
-    proxyUrl: '',
-    insideEntityIds: [],
-    outsideEntityId: '',
-    weatherEntityId: '',
-    refreshMinutes: 15,
-    unit: '°F',
-    demo: false
   }
 };
 
@@ -43,16 +29,6 @@ function normalizeMode(value) {
   if (typeof value !== 'string') return null;
   const id = value.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
   return id || null;
-}
-
-function normalizeModes(value) {
-  if (!Array.isArray(value)) return [];
-  const modes = [];
-  for (const item of value) {
-    const id = normalizeMode(item);
-    if (id && !modes.includes(id)) modes.push(id);
-  }
-  return modes;
 }
 
 function toBoolean(value) {
@@ -76,16 +52,6 @@ function toInteger(value, fallback, min, max) {
   return Math.min(max, Math.max(min, Math.round(number)));
 }
 
-function normalizeEntityIds(value) {
-  if (!Array.isArray(value)) return [];
-  const ids = [];
-  for (const item of value) {
-    const id = toString(item);
-    if (id && !ids.includes(id)) ids.push(id);
-  }
-  return ids;
-}
-
 function toChoice(value, choices, fallback) {
   if (typeof value !== 'string') return fallback;
   const choice = value.trim().toLowerCase();
@@ -101,38 +67,17 @@ export function getRuntimeConfig() {
   const raw = (typeof window !== 'undefined' && window.FLIPOFF_CONFIG) || {};
   const wordOfTheDay = raw.wordOfTheDay || {};
   const wordle = wordOfTheDay.wordle;
-  const rawCycle = raw.modeCycle && typeof raw.modeCycle === 'object'
-    ? raw.modeCycle
-    : {};
   const rawWeight = raw.weight && typeof raw.weight === 'object' ? raw.weight : {};
-  const rawWeather = raw.weather && typeof raw.weather === 'object' ? raw.weather : {};
   // Never accept credentials from the browser-served config file. Home
   // Assistant access goes through the `/ha/` proxy, which injects the token.
   const weight = { ...rawWeight };
   delete weight.url;
   delete weight.token;
-  const weather = { ...rawWeather };
-  delete weather.url;
-  delete weather.token;
 
   cached = {
     ...DEFAULTS,
     ...raw,
     startMode: normalizeMode(raw.startMode),
-    modeCycle: {
-      ...DEFAULTS.modeCycle,
-      ...rawCycle,
-      modes: normalizeModes(rawCycle.modes),
-      intervalSeconds: toInteger(
-        rawCycle.intervalSeconds,
-        DEFAULTS.modeCycle.intervalSeconds,
-        5,
-        86400
-      ),
-      enabled: rawCycle.enabled === undefined
-        ? DEFAULTS.modeCycle.enabled
-        : Boolean(toBoolean(rawCycle.enabled))
-    },
     wordOfTheDay: {
       ...DEFAULTS.wordOfTheDay,
       ...wordOfTheDay,
@@ -160,24 +105,6 @@ export function getRuntimeConfig() {
       demo: weight.demo === undefined
         ? false
         : Boolean(toBoolean(weight.demo))
-    },
-    weather: {
-      ...DEFAULTS.weather,
-      ...weather,
-      proxyUrl: toString(weather.proxyUrl),
-      insideEntityIds: normalizeEntityIds(weather.insideEntityIds),
-      outsideEntityId: toString(weather.outsideEntityId),
-      weatherEntityId: toString(weather.weatherEntityId),
-      refreshMinutes: toInteger(
-        weather.refreshMinutes,
-        DEFAULTS.weather.refreshMinutes,
-        1,
-        1440
-      ),
-      unit: toString(weather.unit) || DEFAULTS.weather.unit,
-      demo: weather.demo === undefined
-        ? false
-        : Boolean(toBoolean(weather.demo))
     }
   };
 

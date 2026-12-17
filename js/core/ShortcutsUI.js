@@ -15,7 +15,7 @@ export class ShortcutsUI {
   constructor() {
     this.mode = null;
     this.modes = [];
-    this.getGlobalShortcuts = () => [];
+    this.globalShortcuts = [];
     this.onModeSelect = null;
 
     this._build();
@@ -27,9 +27,7 @@ export class ShortcutsUI {
   }
 
   setGlobalShortcuts(shortcuts) {
-    this.getGlobalShortcuts = typeof shortcuts === 'function'
-      ? shortcuts
-      : () => shortcuts;
+    this.globalShortcuts = shortcuts;
     this._renderShortcuts();
   }
 
@@ -123,13 +121,12 @@ export class ShortcutsUI {
       this.shortcutsPanel.appendChild(group);
     }
 
-    const globalShortcuts = this.getGlobalShortcuts();
-    if (globalShortcuts.length) {
+    if (this.globalShortcuts.length) {
       const group = el('div', 'shortcut-group');
       const section = el('div', 'panel-section-title');
       section.textContent = 'Global';
       group.appendChild(section);
-      globalShortcuts.forEach((shortcut) => group.appendChild(this._shortcutRow(shortcut)));
+      this.globalShortcuts.forEach((shortcut) => group.appendChild(this._shortcutRow(shortcut)));
       this.shortcutsPanel.appendChild(group);
     }
 

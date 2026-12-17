@@ -20,8 +20,6 @@ fork keeps that experience and adds:
   dictionary list alongside the original **Flipboard**
 - A **Weight** mode that charts a Home Assistant weight sensor over the last
   365 days, with Line, Weekly and Monthly views
-- A **Weather** mode with inside/outside temperatures and a daily/weekly
-  forecast from Home Assistant
 - A clean `js/core/` + `js/modes/` structure for adding more modes
 
 Everything is still pure vanilla HTML/CSS/JS — no build tools, no npm, no
@@ -55,11 +53,6 @@ starts, so you can edit it per deployment without rebuilding anything.
 ```js
 window.FLIPOFF_CONFIG = {
   startMode: 'flipboard',
-  modeCycle: {
-    modes: ['flipboard', 'wordoftheday', 'weight', 'weather'],
-    intervalSeconds: 30,
-    enabled: false
-  },
   wordOfTheDay: {
     wordle: false
   },
@@ -72,32 +65,17 @@ window.FLIPOFF_CONFIG = {
     unit: 'lb',
     style: null,
     demo: false
-  },
-  weather: {
-    proxyUrl: '/ha',
-    insideEntityIds: [],
-    outsideEntityId: '',
-    weatherEntityId: '',
-    unit: '°F',
-    refreshMinutes: 15,
-    demo: false
   }
 };
 ```
 
-- `startMode`: `'flipboard'`, `'wordoftheday'`, `'weight'` or `'weather'`.
-  Remove it to restore the last selected mode.
-- `modeCycle`: automatic mode rotation. `modes` lists the modes in order,
-  `intervalSeconds` sets the delay between switches (minimum 5), and
-  `enabled: true` starts cycling automatically. Press `C` to toggle it at
-  runtime.
+- `startMode`: `'flipboard'`, `'wordoftheday'` or `'weight'`. Remove it to
+  restore the last selected mode.
 - `wordOfTheDay.wordle`: `true` to start with 5-letter Wordle words, `false` to
   force them off. Remove it to use the saved in-app toggle.
 - `weight.*`: chart settings. Home Assistant credentials come from `.env`
-  (`HA_URL`, `HA_TOKEN`), not this file. Set `weight.demo: true` to preview
-  demo data. See [Home Assistant Integration](#home-assistant-integration).
-- `weather.*`: inside/outside temperature sensors and the weather entity used
-  for the weekly forecast. Set `weather.demo: true` to preview demo data.
+  (`HA_URL`, `HA_TOKEN`), not this file. Remove `proxyUrl` to show demo data.
+  See [Home Assistant Integration](#home-assistant-integration).
 
 Values in this file take precedence over saved in-app choices. Remove a
 property to let the display remember its own setting.
@@ -111,22 +89,6 @@ copy of this file or mount a per-environment version over it.
 Use the **M** button in the bottom-left corner to open the mode picker. The
 selected mode is remembered in `localStorage`. `runtime/config.js` sets the
 starting mode; remove `startMode` there to restore the last selected mode.
-
-### Automatic Mode Cycling
-
-`runtime/config.js` defines which modes are included and how long to wait:
-
-```js
-modeCycle: {
-  modes: ['flipboard', 'wordoftheday', 'weight', 'weather'],
-  intervalSeconds: 30,
-  enabled: false
-}
-```
-
-Press `C` to start or stop cycling. The shortcut panel shows the current state
-as `ON` or `OFF`. Modes run in the listed order, and modes that are not
-registered are skipped. Set `enabled: true` to start cycling when the app loads.
 
 ### Flipboard
 
@@ -160,8 +122,9 @@ startup state; remove `wordOfTheDay.wordle` there to use the saved toggle.
 
 ### Weight
 
-A large-type body-weight dashboard. Set `weight.demo: true` to preview generated
-demo data; otherwise configure a Home Assistant weight entity.
+A large-type body-weight dashboard. It opens on realistic demo data until a
+Home Assistant entity is configured, so every view can be previewed
+immediately.
 
 Three views are built in:
 
@@ -204,44 +167,6 @@ The chosen view and number visibility are remembered in `localStorage`. Set
 `'grid'` = Weekly, `'months'` = Monthly), or link straight to the mode with
 `?mode=weight`.
 
-### Weather
-
-A simple inside/outside weather card:
-
-- Current average inside temperature and outside temperature.
-- Daily view: each indoor sensor plus today's forecast high/low.
-- Weekly view: a seven-day forecast.
-
-| Key | Action |
-|-----|--------|
-| `V` | Toggle daily / weekly outlook |
-| `R` | Refresh data |
-
-Configure it in `runtime/config.js`:
-
-```js
-weather: {
-  proxyUrl: '/ha',
-  insideEntityIds: [
-    'sensor.living_room_temperature',
-    'sensor.bedroom_temperature'
-  ],
-  outsideEntityId: 'sensor.outdoor_temperature',
-  weatherEntityId: 'weather.home'
-}
-```
-
-Set `weather.demo: true` to preview demo data; otherwise configure the
-entities below. If `outsideEntityId` is empty, the mode uses the weather
-entity's current temperature. The weekly view uses the weather entity's daily
-forecast (`weather.get_forecasts`, with a fallback to `weather.get_forecast`).
-The chosen view is remembered in `localStorage`.
-
-The Met.no (Meteorologisk institutt) integration exposes a standard Home
-Assistant weather entity, so it is compatible with this mode. Use its exact
-entity ID from **Developer Tools → States**; it commonly looks like
-`weather.forecast_home` or `weather.met_no`.
-
 ## Home Assistant Integration
 
 The Weight mode reads **long-term statistics** (daily means) from Home
@@ -253,9 +178,6 @@ raw history for the recent window.
 
 Statistics are fetched with the `recorder.get_statistics` service call over
 REST, the same data the Energy dashboard uses.
-
-The Weather mode reads current sensor states for the inside/outside
-temperatures and the daily forecast from a Home Assistant weather entity.
 
 All Home Assistant traffic goes through the same-origin `/ha/` reverse proxy.
 nginx injects the access token from the `HA_TOKEN` environment variable, so the
@@ -281,21 +203,14 @@ root.
    `http://host.docker.internal:8123` if port 8123 is published on the host
    (compose already adds the `host-gateway` mapping), or the container name
    (`http://homeassistant:8123`) if both containers share a Docker network.
-4. Set the Weight and Weather entities in `runtime/config.js`:
+4. Set the weight entity in `runtime/config.js`:
    ```js
    weight: {
      proxyUrl: '/ha',
      entityId: 'sensor.scale_weight',
      source: 'auto'
-   },
-   weather: {
-     proxyUrl: '/ha',
-     insideEntityIds: ['sensor.living_room_temperature'],
-     outsideEntityId: 'sensor.outdoor_temperature',
-     weatherEntityId: 'weather.home'
    }
    ```
-   The weather entity should provide a daily forecast.
 5. Recreate the container so the environment and nginx template take effect:
    ```bash
    docker compose up -d --force-recreate
@@ -311,9 +226,9 @@ config to `/etc/nginx/conf.d/default.conf`, which is outside the web root.
 
 - `.env` is gitignored, and nginx denies dotfiles, so it cannot be fetched at
   `/.env`.
-- The proxy only allows the endpoints the modes use: the statistics service,
-  a single entity's current state, recent history, and daily weather forecasts.
-  All other Home Assistant API paths are blocked.
+- The proxy only allows the three endpoints the mode uses: the statistics
+  service, a single entity's current state, and recent history. All other
+  Home Assistant API paths are blocked.
 - `runtime/config.js` is public. The app explicitly ignores any `url` or
   `token` properties there; credentials belong in `.env`.
 - The browser only calls `/ha/api/...`. It never sends an Authorization header,
@@ -334,13 +249,8 @@ config to `/etc/nginx/conf.d/default.conf`, which is outside the web root.
   only a fallback.
 - **Refresh**: `weight.refreshMinutes` controls re-fetching (default 60).
 - **Range**: `weight.days` accepts 30–1825 days.
-- **Demo mode**: `weight.demo: true` forces the generated demo series. Demo is
-  opt-in; with demo off and missing entities, the mode reports a configuration
-  error instead of showing demo data.
-- **Weather refresh**: `weather.refreshMinutes` controls re-fetching (default 15).
-- **Weather demo**: `weather.demo: true` forces the demo temperatures and
-  forecast. Demo is opt-in; with demo off and no configured entities, the mode
-  reports a configuration error instead.
+- **Demo mode**: `weight.demo: true` forces the generated demo series even when
+  Home Assistant is configured.
 
 ## Keyboard Shortcuts
 
@@ -351,7 +261,6 @@ These global shortcuts work in every mode:
 | `K` | Toggle the shortcut panel |
 | `F` | Toggle fullscreen |
 | `M` | Toggle mute |
-| `C` | Toggle automatic mode cycling |
 | `Escape` | Exit fullscreen / close panels |
 
 The **K** button (or the `K` key) shows the shortcuts for the active mode plus
@@ -385,7 +294,6 @@ flipoff/
     modes/
       wordoftheday.css         — Calendar/dictionary layout for Word of the Day
       weight.css               — Weight dashboard, charts and heatmaps
-      weather.css              — Inside/outside temperatures and forecast cards
   js/
     main.js                    — Entry point: wires modes, keyboard and UI
     core/
@@ -414,9 +322,6 @@ flipoff/
       weight/
         WeightMode.js          — Header, chart styles and selected-day interaction
         weightData.js          — Home Assistant statistics/history and demo data
-      weather/
-        WeatherMode.js         — Inside/outside temperatures and forecast views
-        weatherData.js         — Home Assistant states, forecast and demo data
   scripts/
     build-word-list.py         — Generates words.js from words_dictionary.json
 ```
