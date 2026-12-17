@@ -142,6 +142,11 @@ average and high in the header follow the active view's range. Arrow keys move
 the selected day; the strip under the header shows that day's reading and its
 change from the previous reading.
 
+Press `N` to hide absolute weight values. While hidden, the header shows the
+distance below the period maximum instead of the current weight, the
+low/average/high stats are hidden, and chart labels, cell values, tooltips and
+the selected-day reading omit numbers. The color and trend views remain.
+
 | Key | Action |
 |-----|--------|
 | `Arrow Right` | Next day |
@@ -150,12 +155,14 @@ change from the previous reading.
 | `G` | Weekly (6-month grid) |
 | `V` | Monthly (6-month rows) |
 | `S` | Cycle view |
+| `N` | Show or hide weight numbers |
 | `R` | Refresh data now |
 | `T` | Jump to today |
 
-The chosen view is remembered in `localStorage`. Set `weight.style` in
-`runtime/config.js` to override it (`'line'` = Line, `'grid'` = Weekly,
-`'months'` = Monthly), or link straight to the mode with `?mode=weight`.
+The chosen view and number visibility are remembered in `localStorage`. Set
+`weight.style` in `runtime/config.js` to override the view (`'line'` = Line,
+`'grid'` = Weekly, `'months'` = Monthly), or link straight to the mode with
+`?mode=weight`.
 
 ## Home Assistant Integration
 

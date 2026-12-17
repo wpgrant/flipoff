@@ -12,6 +12,7 @@ import {
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const STORAGE_KEY = 'flipoff.weight.style';
+const NUMBERS_KEY = 'flipoff.weight.numbers';
 const DEFAULT_STYLE = 'line';
 const GRID_MONTHS = 6;
 
@@ -138,6 +139,7 @@ export class WeightMode extends Mode {
 
     this.config = getRuntimeConfig().weight || {};
     this.styleKey = this._initialStyle();
+    this.showNumbers = this._loadNumbersPreference();
     this.series = null;
     this.gridSeries = null;
     this.selectedKey = null;
@@ -195,6 +197,14 @@ export class WeightMode extends Mode {
         label: 'Cycle view',
         hint: 'S',
         action: () => this._cycleStyle(1)
+      },
+      {
+        keys: ['n', 'N'],
+        label: 'Weight numbers',
+        description: 'Show or hide weight values',
+        hint: 'N',
+        active: this.showNumbers,
+        action: () => this._toggleNumbers()
       },
       {
         keys: ['r', 'R'],
@@ -307,14 +317,16 @@ export class WeightMode extends Mode {
           <span class="weight-legend-ramp"></span>
           <span class="weight-legend-label">Heavier</span>
         </span>
-        <span class="weight-hint">L line · G weekly · V monthly · S cycle · ← → inspect</span>
+        <span class="weight-hint">L line · G weekly · V monthly · S cycle · N numbers · ← → inspect</span>
       </footer>
     `;
 
+    this.kickerEl = this.el.querySelector('.weight-kicker-text');
     this.sourceEl = this.el.querySelector('.weight-source');
     this.valueEl = this.el.querySelector('.weight-value');
     this.unitEl = this.el.querySelector('.weight-unit');
     this.changeEl = this.el.querySelector('.weight-change');
+    this.statsEl = this.el.querySelector('.weight-stats');
     this.statEls = {
       min: this.el.querySelector('[data-stat="min"]'),
       avg: this.el.querySelector('[data-stat="avg"]'),
@@ -352,6 +364,32 @@ export class WeightMode extends Mode {
     } catch (error) {
       return null;
     }
+  }
+
+  _loadNumbersPreference() {
+    try {
+      const stored = localStorage.getItem(NUMBERS_KEY);
+      if (stored === 'off') return false;
+      if (stored === 'on') return true;
+    } catch (error) {
+      // Storage can be unavailable in private browsing; show numbers.
+    }
+    return true;
+  }
+
+  _saveNumbersPreference() {
+    try {
+      localStorage.setItem(NUMBERS_KEY, this.showNumbers ? 'on' : 'off');
+    } catch (error) {
+      // Storage can be unavailable; the toggle still works for this session.
+    }
+  }
+
+  _toggleNumbers() {
+    this.showNumbers = !this.showNumbers;
+    this._saveNumbersPreference();
+    this._render();
+    showToast(this.showNumbers ? 'Weight numbers on' : 'Weight numbers off');
   }
 
   _currentStyle() {
@@ -513,6 +551,9 @@ export class WeightMode extends Mode {
 
     this.styleEl.textContent = style.label;
     this.legendEl.hidden = style.id === 'line';
+    this.statsEl.hidden = !this.showNumbers;
+    this.kickerEl.textContent = this.showNumbers ? 'Current Weight' : 'From Max';
+    this.valueEl.classList.remove('is-down', 'is-up');
 
     if (!series) {
       this.valueEl.textContent = '—';
@@ -526,26 +567,46 @@ export class WeightMode extends Mode {
       return;
     }
 
-    if (series.latest && series.latest.value != null) {
-      this.valueEl.textContent = formatWeight(series.latest.value);
-      this.unitEl.textContent = series.unit || '';
-      this.unitEl.hidden = false;
-    } else {
-      this.valueEl.textContent = '—';
-      this.unitEl.textContent = '';
-      this.unitEl.hidden = true;
-    }
+    if (this.showNumbers) {
+      if (series.latest && series.latest.value != null) {
+        this.valueEl.textContent = formatWeight(series.latest.value);
+        this.unitEl.textContent = series.unit || '';
+        this.unitEl.hidden = false;
+      } else {
+        this.valueEl.textContent = '—';
+        this.unitEl.textContent = '';
+        this.unitEl.hidden = true;
+      }
 
-    if (series.delta == null) {
-      this.changeEl.hidden = true;
+      if (series.delta == null) {
+        this.changeEl.hidden = true;
+      } else {
+        const flat = Math.abs(series.delta) < 0.05;
+        const down = series.delta < 0;
+        this.changeEl.hidden = false;
+        this.changeEl.textContent = `${flat ? '±' : down ? '\u2193' : '\u2191'} ${Math.abs(series.delta).toFixed(1)} ${series.unit}`;
+        this.changeEl.classList.toggle('is-down', down && !flat);
+        this.changeEl.classList.toggle('is-up', !down && !flat);
+        this.changeEl.title = `Change over ${this._viewDescription(series)}`;
+      }
     } else {
-      const flat = Math.abs(series.delta) < 0.05;
-      const down = series.delta < 0;
-      this.changeEl.hidden = false;
-      this.changeEl.textContent = `${flat ? '±' : down ? '\u2193' : '\u2191'} ${Math.abs(series.delta).toFixed(1)} ${series.unit}`;
-      this.changeEl.classList.toggle('is-down', down && !flat);
-      this.changeEl.classList.toggle('is-up', !down && !flat);
-      this.changeEl.title = `Change over ${this._viewDescription(series)}`;
+      this.changeEl.hidden = true;
+
+      if (series.latest && series.latest.value != null && series.max != null) {
+        const fromMax = series.latest.value - series.max;
+        const flat = Math.abs(fromMax) < 0.05;
+        const down = fromMax < -0.05;
+        this.valueEl.textContent =
+          `${flat ? '±' : down ? '\u2193' : '\u2191'} ${formatWeight(Math.abs(fromMax))}`;
+        this.valueEl.classList.toggle('is-down', down);
+        this.valueEl.classList.toggle('is-up', !down && !flat);
+        this.unitEl.textContent = series.unit || '';
+        this.unitEl.hidden = false;
+      } else {
+        this.valueEl.textContent = '—';
+        this.unitEl.textContent = '';
+        this.unitEl.hidden = true;
+      }
     }
 
     this.statEls.min.textContent = formatWeight(series.min);
@@ -562,9 +623,12 @@ export class WeightMode extends Mode {
 
     this.chartEl.setAttribute(
       'aria-label',
-      `Weight from ${formatShortDate(series.startDay)} to ${formatShortDate(series.endDay)}. ` +
-      `Low ${formatWeight(series.min)}, average ${formatWeight(series.avg)}, ` +
-      `high ${formatWeight(series.max)} ${series.unit}.`
+      this.showNumbers
+        ? `Weight from ${formatShortDate(series.startDay)} to ${formatShortDate(series.endDay)}. ` +
+          `Low ${formatWeight(series.min)}, average ${formatWeight(series.avg)}, ` +
+          `high ${formatWeight(series.max)} ${series.unit}.`
+        : `Weight from ${formatShortDate(series.startDay)} to ${formatShortDate(series.endDay)}. ` +
+          'Values hidden.'
     );
   }
 
@@ -586,6 +650,13 @@ export class WeightMode extends Mode {
 
     if (day.value == null) {
       this.inspectValueEl.textContent = 'No reading';
+      this.inspectDeltaEl.textContent = '';
+      this.inspectDeltaEl.className = 'weight-inspect-delta';
+      return;
+    }
+
+    if (!this.showNumbers) {
+      this.inspectValueEl.textContent = '';
       this.inspectDeltaEl.textContent = '';
       this.inspectDeltaEl.className = 'weight-inspect-delta';
       return;
@@ -683,12 +754,14 @@ export class WeightMode extends Mode {
         y1: y,
         y2: y
       }));
-      root.appendChild(svgEl('text', {
-        class: 'weight-axis-label',
-        x: pad.left - 10,
-        y: y + 4,
-        'text-anchor': 'end'
-      }, tick.toFixed(0)));
+      if (this.showNumbers) {
+        root.appendChild(svgEl('text', {
+          class: 'weight-axis-label',
+          x: pad.left - 10,
+          y: y + 4,
+          'text-anchor': 'end'
+        }, tick.toFixed(0)));
+      }
     }
 
     const monthWidth = width < 700 ? 52 : 34;
@@ -748,9 +821,11 @@ export class WeightMode extends Mode {
       }, label));
     };
 
-    guide(series.max, `HIGH ${formatWeight(series.max)}`);
-    guide(series.min, `LOW ${formatWeight(series.min)}`);
-    guide(series.avg, `AVG ${formatWeight(series.avg)}`, 'is-avg');
+    if (this.showNumbers) {
+      guide(series.max, `HIGH ${formatWeight(series.max)}`);
+      guide(series.min, `LOW ${formatWeight(series.min)}`);
+      guide(series.avg, `AVG ${formatWeight(series.avg)}`, 'is-avg');
+    }
 
     root.appendChild(svgEl('path', { class: 'weight-line', d: linePath }));
 
@@ -851,7 +926,9 @@ export class WeightMode extends Mode {
     cursor.dot.setAttribute('cx', x);
     cursor.dot.setAttribute('cy', y);
 
-    const label = `${formatShortDate(day.date)} · ${formatWeight(day.value)} ${this.series.unit}`;
+    const label = this.showNumbers
+      ? `${formatShortDate(day.date)} · ${formatWeight(day.value)} ${this.series.unit}`
+      : formatShortDate(day.date);
     cursor.text.textContent = label;
     const tipWidth = Math.max(104, label.length * 6.4 + 20);
     cursor.rect.setAttribute('width', tipWidth);
@@ -953,8 +1030,12 @@ export class WeightMode extends Mode {
               Math.max(0.1, series.max - series.min);
             node.style.background = heatColor(normalized);
             node.style.color = heatTextColor(normalized);
-            node.textContent = formatWeight(day.value);
-            node.title = `${formatLongDate(date)} · ${formatWeight(day.value)} ${series.unit}`;
+            if (this.showNumbers) {
+              node.textContent = formatWeight(day.value);
+              node.title = `${formatLongDate(date)} · ${formatWeight(day.value)} ${series.unit}`;
+            } else {
+              node.title = formatLongDate(date);
+            }
           }
         }
       }
@@ -1036,8 +1117,12 @@ export class WeightMode extends Mode {
             Math.max(0.1, series.max - series.min);
           cell.style.background = heatColor(normalized);
           cell.style.color = heatTextColor(normalized);
-          cell.textContent = formatWeight(day.value);
-          cell.title = `${formatLongDate(date)} · ${formatWeight(day.value)} ${series.unit}`;
+          if (this.showNumbers) {
+            cell.textContent = formatWeight(day.value);
+            cell.title = `${formatLongDate(date)} · ${formatWeight(day.value)} ${series.unit}`;
+          } else {
+            cell.title = formatLongDate(date);
+          }
         }
         grid.appendChild(cell);
       }

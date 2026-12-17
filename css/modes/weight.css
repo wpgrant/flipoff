@@ -96,6 +96,14 @@
   color: #fbf7ec;
 }
 
+.weight-value.is-down {
+  color: #4ade80;
+}
+
+.weight-value.is-up {
+  color: #f87171;
+}
+
 .weight-unit {
   font-size: clamp(1rem, 1.5vw, 1.7rem);
   font-weight: 600;
@@ -128,6 +136,10 @@
   gap: clamp(18px, 3vw, 54px);
   margin: 0;
   padding: 0 0 0.35em;
+}
+
+.weight-stats[hidden] {
+  display: none;
 }
 
 .weight-stat {
