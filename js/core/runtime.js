@@ -7,6 +7,11 @@
 const DEFAULTS = {
   // null means "not configured", so the saved in-app choice is used.
   startMode: null,
+  modeCycle: {
+    modes: [],
+    intervalSeconds: 30,
+    enabled: false
+  },
   wordOfTheDay: {
     wordle: null
   },
@@ -29,6 +34,16 @@ function normalizeMode(value) {
   if (typeof value !== 'string') return null;
   const id = value.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
   return id || null;
+}
+
+function normalizeModes(value) {
+  if (!Array.isArray(value)) return [];
+  const modes = [];
+  for (const item of value) {
+    const id = normalizeMode(item);
+    if (id && !modes.includes(id)) modes.push(id);
+  }
+  return modes;
 }
 
 function toBoolean(value) {
@@ -67,6 +82,9 @@ export function getRuntimeConfig() {
   const raw = (typeof window !== 'undefined' && window.FLIPOFF_CONFIG) || {};
   const wordOfTheDay = raw.wordOfTheDay || {};
   const wordle = wordOfTheDay.wordle;
+  const rawCycle = raw.modeCycle && typeof raw.modeCycle === 'object'
+    ? raw.modeCycle
+    : {};
   const rawWeight = raw.weight && typeof raw.weight === 'object' ? raw.weight : {};
   // Never accept credentials from the browser-served config file. Home
   // Assistant access goes through the `/ha/` proxy, which injects the token.
@@ -78,6 +96,20 @@ export function getRuntimeConfig() {
     ...DEFAULTS,
     ...raw,
     startMode: normalizeMode(raw.startMode),
+    modeCycle: {
+      ...DEFAULTS.modeCycle,
+      ...rawCycle,
+      modes: normalizeModes(rawCycle.modes),
+      intervalSeconds: toInteger(
+        rawCycle.intervalSeconds,
+        DEFAULTS.modeCycle.intervalSeconds,
+        5,
+        86400
+      ),
+      enabled: rawCycle.enabled === undefined
+        ? DEFAULTS.modeCycle.enabled
+        : Boolean(toBoolean(rawCycle.enabled))
+    },
     wordOfTheDay: {
       ...DEFAULTS.wordOfTheDay,
       ...wordOfTheDay,
