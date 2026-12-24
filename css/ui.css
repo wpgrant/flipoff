@@ -1,8 +1,8 @@
 /* Bottom-left controls: keyboard help + mode picker */
 .hint-cluster {
   position: fixed;
-  bottom: 12px;
-  left: 16px;
+  bottom: calc(12px + var(--safe-bottom));
+  left: calc(16px + var(--safe-left));
   display: flex;
   align-items: center;
   gap: 8px;
@@ -44,10 +44,14 @@
 .hint-panel {
   display: none;
   position: fixed;
-  bottom: 48px;
-  left: 16px;
+  bottom: calc(48px + var(--safe-bottom));
+  left: calc(16px + var(--safe-left));
   min-width: 220px;
   max-width: min(340px, calc(100vw - 32px));
+  max-height: calc(100vh - 60px - var(--safe-bottom));
+  max-height: calc(100dvh - 60px - var(--safe-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: rgba(0, 0, 0, 0.94);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 10px;
@@ -201,10 +205,58 @@
   color: rgba(255, 255, 255, 0.35);
 }
 
+/* Compact panels on short screens such as landscape phones. */
+@media (max-height: 500px) {
+  .hint-panel {
+    max-height: calc(100vh - 48px - var(--safe-bottom));
+    max-height: calc(100dvh - 48px - var(--safe-bottom));
+    padding: 6px 8px;
+  }
+
+  .panel-title {
+    margin-bottom: 3px;
+    font-size: 10px;
+  }
+
+  .panel-section-title {
+    margin: 3px 0 1px;
+    font-size: 9px;
+  }
+
+  .shortcut-row {
+    gap: 12px;
+    padding: 2px 6px;
+    font-size: 10.5px;
+  }
+
+  .shortcut-key {
+    padding: 0 4px;
+    font-size: 9px;
+  }
+
+  .mode-option {
+    padding: 4px 8px;
+  }
+
+  .mode-option-name {
+    font-size: 12px;
+  }
+
+  .mode-option-desc {
+    font-size: 10px;
+  }
+
+  .panel-footer {
+    margin-top: 3px;
+    padding-top: 3px;
+    font-size: 9px;
+  }
+}
+
 /* Status toast */
 .toast {
   position: fixed;
-  bottom: 40px;
+  bottom: calc(40px + var(--safe-bottom));
   left: 50%;
   transform: translateX(-50%) translateY(6px);
   background: rgba(0, 0, 0, 0.82);

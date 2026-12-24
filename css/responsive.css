@@ -120,15 +120,12 @@
   }
 
   .hint-cluster {
-    left: 10px;
-    bottom: 8px;
+    left: calc(10px + var(--safe-left));
+    bottom: calc(8px + var(--safe-bottom));
     gap: 6px;
   }
 
-  .keyboard-hint {
-    display: none;
-  }
-
+  .keyboard-hint,
   .mode-hint {
     width: 24px;
     height: 24px;
@@ -136,8 +133,16 @@
   }
 
   .hint-panel {
-    left: 10px;
-    bottom: 40px;
+    left: calc(10px + var(--safe-left));
+    bottom: calc(40px + var(--safe-bottom));
+  }
+
+  .board-only .board {
+    --tile-size: min(
+      calc((100vw - 44px) / 15),
+      calc((var(--app-height) - 46px) / 6)
+    );
+    padding: 12px 8px 24px;
   }
 }
 
@@ -146,7 +151,7 @@
   max-width: none;
   margin: 0;
   border-radius: 0;
-  min-height: 100vh;
+  min-height: var(--app-height);
   box-shadow: none;
   background: #111;
 }
@@ -157,7 +162,7 @@
 }
 
 :fullscreen .board-section {
-  height: 100vh;
+  height: var(--app-height);
   width: 100vw;
   display: flex;
   align-items: center;
@@ -171,5 +176,17 @@
 }
 
 :fullscreen .board-only .board {
-  --tile-size: min(calc((100vw - 166px) / 15), calc((100vh - 121px) / 6));
+  --tile-size: min(
+    calc((100vw - 166px) / 15),
+    calc((var(--app-height) - 121px) / 6)
+  );
+}
+
+@media (max-width: 600px) {
+  :fullscreen .board-only .board {
+    --tile-size: min(
+      calc((100vw - 44px) / 15),
+      calc((var(--app-height) - 46px) / 6)
+    );
+  }
 }
