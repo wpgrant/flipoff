@@ -129,7 +129,10 @@ export class ClockScene {
     const height = Math.round(rect.height);
     if (!width || !height) return;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rawDpr = window.devicePixelRatio || 1;
+    // Keep phones crisp at 3x while capping very large canvases to ~4.5M pixels.
+    const pixelCap = Math.sqrt(4500000 / (width * height));
+    const dpr = Math.max(1, Math.min(rawDpr, 3, pixelCap));
     if (width === this.width && height === this.height && dpr === this.dpr) {
       return;
     }
@@ -147,12 +150,30 @@ export class ClockScene {
   _computeLayout() {
     const width = this.width;
     const height = this.height;
-    const radius = Math.max(24, Math.min(width * 0.43, height * 0.425));
+    const shortSide = Math.min(width, height);
+    // Fill the available short edge with the dial on every aspect ratio, then
+    // anchor the service door to the viewport corner instead of a fixed box.
+    const radius = Math.max(24, shortSide * 0.47);
     const cx = width / 2;
     const cy = height / 2;
-    const boxHalf = radius * 1.13;
+    const margin = Math.max(10, shortSide * 0.028);
+    const doorW = radius * 0.25;
+    const doorH = radius * 0.235;
 
-    this.layout = { cx, cy, radius, boxHalf };
+    this.layout = {
+      width,
+      height,
+      cx,
+      cy,
+      radius,
+      margin,
+      door: {
+        x: width - margin - doorW,
+        y: height - margin - doorH,
+        w: doorW,
+        h: doorH
+      }
+    };
   }
 
   setSettled(clockTime) {
@@ -415,7 +436,7 @@ export class ClockScene {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
-    this._drawWall(ctx, width, height);
+    this._drawBackdrop(ctx);
     this._drawHousing(ctx);
     this._renderBackLayer(frame);
     this._renderArmLayer(frame);
@@ -502,75 +523,91 @@ export class ClockScene {
     this._drawBezel(ctx);
   }
 
-  _drawWall(ctx, width, height) {
-    const { cx, cy, radius: R } = this.layout;
-    const base = ctx.createLinearGradient(0, 0, 0, height);
-    base.addColorStop(0, '#191b1f');
-    base.addColorStop(0.6, '#0c0d10');
-    base.addColorStop(1, '#060708');
+  _drawBackdrop(ctx) {
+    const { width, height, cx, cy, radius: R } = this.layout;
+    const base = ctx.createLinearGradient(0, 0, width, height);
+    base.addColorStop(0, '#1a1c20');
+    base.addColorStop(0.42, '#0c0d10');
+    base.addColorStop(1, '#050607');
     ctx.fillStyle = base;
     ctx.fillRect(0, 0, width, height);
 
     const light = ctx.createRadialGradient(
-      cx, cy - R * 0.25, R * 0.1,
-      cx, cy, Math.max(width, height) * 0.72
+      cx - R * 0.22, cy - R * 0.30, R * 0.08,
+      cx, cy, Math.max(width, height) * 0.78
     );
-    light.addColorStop(0, 'rgba(80, 84, 94, 0.34)');
-    light.addColorStop(0.55, 'rgba(32, 34, 40, 0.16)');
+    light.addColorStop(0, 'rgba(86, 91, 102, 0.30)');
+    light.addColorStop(0.5, 'rgba(34, 37, 44, 0.12)');
     light.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = light;
     ctx.fillRect(0, 0, width, height);
   }
 
   _drawHousing(ctx) {
-    const { cx, cy, radius: R, boxHalf } = this.layout;
-    const x = cx - boxHalf;
-    const y = cy - boxHalf;
-    const size = boxHalf * 2;
+    const { width, height, cx, cy, radius: R, door } = this.layout;
 
-    ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
-    ctx.shadowBlur = R * 0.10;
-    ctx.shadowOffsetY = R * 0.045;
-    roundRectPath(ctx, x, y, size, size, R * 0.17);
-    ctx.fillStyle = '#050607';
-    ctx.fill();
-    ctx.restore();
-
-    const panel = ctx.createLinearGradient(x, y, x + size, y + size);
-    panel.addColorStop(0, 'rgba(255, 255, 255, 0.075)');
-    panel.addColorStop(0.25, 'rgba(255, 255, 255, 0.018)');
-    panel.addColorStop(0.55, 'rgba(255, 255, 255, 0)');
-    panel.addColorStop(1, 'rgba(0, 0, 0, 0.18)');
-    roundRectPath(ctx, x, y, size, size, R * 0.17);
+    // The housing fills the viewport, so the dial can scale independently of
+    // the aspect ratio and the composition works on portrait phones as well as
+    // wide TVs.
+    const panel = ctx.createLinearGradient(0, 0, width, height);
+    panel.addColorStop(0, 'rgba(255, 255, 255, 0.055)');
+    panel.addColorStop(0.3, 'rgba(255, 255, 255, 0.012)');
+    panel.addColorStop(0.58, 'rgba(255, 255, 255, 0)');
+    panel.addColorStop(1, 'rgba(0, 0, 0, 0.22)');
     ctx.fillStyle = panel;
-    ctx.fill();
+    ctx.fillRect(0, 0, width, height);
 
-    roundRectPath(ctx, x, y, size, size, R * 0.17);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.10)';
-    ctx.lineWidth = 1.5;
+    // Thin inset edge on the cabinet panel.
+    const inset = Math.max(4, Math.min(width, height) * 0.008);
+    const edgeRadius = Math.min(16, Math.min(width, height) * 0.03);
+    roundRectPath(
+      ctx,
+      inset,
+      inset,
+      width - inset * 2,
+      height - inset * 2,
+      edgeRadius
+    );
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.065)';
+    ctx.lineWidth = 1;
     ctx.stroke();
 
-    // Small service door in the bottom-right corner of the housing.
-    const doorW = R * 0.255;
-    const doorH = R * 0.235;
-    const doorX = cx + boxHalf - R * 0.045 - doorW;
-    const doorY = cy + boxHalf - R * 0.045 - doorH;
-
+    // Small service door anchored to the bottom-right corner.
+    const { x: doorX, y: doorY, w: doorW, h: doorH } = door;
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+    ctx.shadowBlur = R * 0.03;
+    ctx.shadowOffsetY = R * 0.01;
     roundRectPath(ctx, doorX, doorY, doorW, doorH, R * 0.018);
     ctx.fillStyle = '#0a0b0d';
     ctx.fill();
+    ctx.restore();
+
+    roundRectPath(ctx, doorX, doorY, doorW, doorH, R * 0.018);
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.17)';
     ctx.lineWidth = 1.25;
     ctx.stroke();
 
-    roundRectPath(ctx, doorX + R * 0.018, doorY + R * 0.018, doorW - R * 0.036, doorH - R * 0.036, R * 0.012);
+    roundRectPath(
+      ctx,
+      doorX + R * 0.018,
+      doorY + R * 0.018,
+      doorW - R * 0.036,
+      doorH - R * 0.036,
+      R * 0.012
+    );
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
     ctx.lineWidth = 1;
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.arc(doorX + R * 0.042, doorY + doorH * 0.52, R * 0.012, 0, TAU);
+    ctx.arc(
+      doorX + R * 0.042,
+      doorY + doorH * 0.52,
+      Math.max(2.2, R * 0.012),
+      0,
+      TAU
+    );
     ctx.fillStyle = '#8d7b57';
     ctx.fill();
     ctx.strokeStyle = 'rgba(0, 0, 0, 0.5)';
