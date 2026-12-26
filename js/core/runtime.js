@@ -24,6 +24,9 @@ const DEFAULTS = {
     unit: 'lb',
     style: null,
     demo: false
+  },
+  realTime: {
+    timeZone: ''
   }
 };
 
@@ -86,6 +89,7 @@ export function getRuntimeConfig() {
     ? raw.modeCycle
     : {};
   const rawWeight = raw.weight && typeof raw.weight === 'object' ? raw.weight : {};
+  const rawRealTime = raw.realTime && typeof raw.realTime === 'object' ? raw.realTime : {};
   // Never accept credentials from the browser-served config file. Home
   // Assistant access goes through the `/ha/` proxy, which injects the token.
   const weight = { ...rawWeight };
@@ -137,6 +141,11 @@ export function getRuntimeConfig() {
       demo: weight.demo === undefined
         ? false
         : Boolean(toBoolean(weight.demo))
+    },
+    realTime: {
+      ...DEFAULTS.realTime,
+      ...rawRealTime,
+      timeZone: toString(rawRealTime.timeZone)
     }
   };
 

@@ -20,6 +20,7 @@ fork keeps that experience and adds:
   dictionary list alongside the original **Flipboard**
 - A **Weight** mode that charts a Home Assistant weight sensor over the last
   365 days, with Line, Weekly and Monthly views
+- A **Real Time** clock mode with a painter working behind frosted glass
 - A clean `js/core/` + `js/modes/` structure for adding more modes
 
 Everything is still pure vanilla HTML/CSS/JS — no build tools, no npm, no
@@ -70,12 +71,15 @@ window.FLIPOFF_CONFIG = {
     unit: 'lb',
     style: null,
     demo: false
+  },
+  realTime: {
+    timeZone: ''
   }
 };
 ```
 
-- `startMode`: `'flipboard'`, `'wordoftheday'` or `'weight'`. Remove it to
-  restore the last selected mode.
+- `startMode`: `'flipboard'`, `'wordoftheday'`, `'weight'` or `'realtime'`. Remove
+  it to restore the last selected mode.
 - `modeCycle`: automatic mode rotation. `modes` lists the modes in order,
   `intervalSeconds` sets the delay between switches (minimum 5), and
   `enabled: true` starts cycling automatically. Press `C` to toggle it at
@@ -85,6 +89,8 @@ window.FLIPOFF_CONFIG = {
 - `weight.*`: chart settings. Home Assistant credentials come from `.env`
   (`HA_URL`, `HA_TOKEN`), not this file. Remove `proxyUrl` to show demo data.
   See [Home Assistant Integration](#home-assistant-integration).
+- `realTime.timeZone`: optional IANA time zone for the Real Time clock, such as
+  `'Europe/Amsterdam'`. Leave empty to use the display's local time.
 
 Values in this file take precedence over saved in-app choices. Remove a
 property to let the display remember its own setting.
@@ -191,6 +197,20 @@ The chosen view and number visibility are remembered in `localStorage`. Set
 `weight.style` in `runtime/config.js` to override the view (`'line'` = Line,
 `'grid'` = Weekly, `'months'` = Monthly), or link straight to the mode with
 `?mode=weight`.
+
+### Real Time
+
+An original animated homage to Maarten Baas's Schiphol clock: a painter in blue
+overalls works behind frosted glass. Every minute he wipes the old minute hand
+away with a yellow cloth and paints the new one with a brush; on the hour he
+also replaces the hour hand. The painted hands always follow the current time,
+with the hour hand redrawn at each hour like the installation.
+
+The mode is entirely procedural Canvas artwork — no video or external assets.
+It uses local time by default; set `realTime.timeZone` in `runtime/config.js` to
+show another zone, or deep-link with `?mode=realtime`. The painter's animation
+respects `prefers-reduced-motion` (the hands still update every minute). There
+are no mode-specific shortcuts; `K` lists the global shortcuts.
 
 ## Home Assistant Integration
 
@@ -320,6 +340,7 @@ flipoff/
     modes/
       wordoftheday.css         — Calendar/dictionary layout for Word of the Day
       weight.css               — Weight dashboard, charts and heatmaps
+      realtime.css             — Real Time clock mode
   js/
     main.js                    — Entry point: wires modes, keyboard and UI
     core/
@@ -348,6 +369,10 @@ flipoff/
       weight/
         WeightMode.js          — Header, chart styles and selected-day interaction
         weightData.js          — Home Assistant statistics/history and demo data
+      realtime/
+        RealTimeMode.js        — Live clock timer, mode lifecycle and time zone
+        ClockScene.js          — Canvas frosted-glass scene and painter animation
+        clockTime.js           — Local/zoned time helpers
   scripts/
     build-word-list.py         — Generates words.js from words_dictionary.json
 ```

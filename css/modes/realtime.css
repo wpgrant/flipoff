@@ -1,0 +1,31 @@
+/* Real Time — a painter working behind a frosted-glass clock. */
+.rt {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #070809;
+  animation: rt-enter 0.6s ease both;
+}
+
+.rt-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+@keyframes rt-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rt {
+    animation: none;
+  }
+}

@@ -4,7 +4,7 @@
 // Home Assistant credentials live in the HA_TOKEN environment variable, and
 // nginx injects them into the /ha/ proxy (see compose.yaml and nginx/).
 window.FLIPOFF_CONFIG = {
-  // 'flipboard', 'wordoftheday' or 'weight'. Remove to restore the last mode.
+  // 'flipboard', 'wordoftheday', 'weight' or 'realtime'. Remove to restore the last mode.
   startMode: 'flipboard',
   modeCycle: {
     // Modes included in automatic rotation, in order.
@@ -40,5 +40,10 @@ window.FLIPOFF_CONFIG = {
     style: null,
     // true to force demo data even when Home Assistant is configured.
     demo: false
+  },
+  realTime: {
+    // IANA time zone for the clock, e.g. 'Europe/Amsterdam'.
+    // Leave empty to use the display's local time.
+    timeZone: ''
   }
 };
