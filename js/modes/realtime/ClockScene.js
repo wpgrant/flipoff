@@ -17,7 +17,9 @@ const POLE_X = 0.45;
 const POLE_Y = 0.9;
 
 const TICK_MINUTES = Array.from({ length: 60 }, (_, index) => index);
-const IDLE_MOVES = ['stare', 'sit', 'hide', 'stretch'];
+const IDLE_MOVES = ['stare', 'sit', 'hide', 'stretch', 'scratch', 'pace', 'trip'];
+const MAX_BEATS_PER_MINUTE = 5;
+const READY_BEFORE_BOUNDARY = 4.4;
 
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
@@ -39,6 +41,42 @@ function easeInOutSine(t) {
 
 function linear(t) {
   return t;
+}
+
+function easeInCubic(t) {
+  return t * t * t;
+}
+
+function easeOutCubic(t) {
+  return 1 - Math.pow(1 - t, 3);
+}
+
+function hashString(text) {
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+function createRng(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function shuffle(items, rng) {
+  const result = [...items];
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+  return result;
 }
 
 function pointOnRay(angle, radius) {
@@ -205,18 +243,25 @@ export class ClockScene {
     }
 
     const rawT = clamp(clockTime.second ?? 0, 0, 59.999);
-    let t = rawT;
+    let snapshotT = rawT;
+    let afterT = rawT;
+
     if (rawT < plan.work.duration) {
-      t = plan.work.duration;
+      snapshotT = plan.work.duration;
+      afterT = plan.work.duration;
     } else {
-      const [enter, exit] = plan.idle.segments;
-      if (rawT >= enter.start && rawT < enter.end) t = enter.end;
-      else if (rawT >= exit.start && rawT < exit.end) t = exit.end;
+      const active = plan.idle.segments.find(
+        (segment) => rawT >= segment.start && rawT < segment.end
+      );
+      if (active) {
+        snapshotT = active.end;
+        afterT = active.end;
+      }
     }
 
     this._live = { plan, minuteStartPerf: performance.now() - rawT * 1000 };
-    this._drawFrame(this._minuteFrameAt(plan, t));
-    this._scheduleNextIdle(plan, t);
+    this._drawFrame(this._minuteFrameAt(plan, snapshotT));
+    this._scheduleNextIdle(plan, afterT);
   }
 
   /** Start a new minute, already elapsedMs past the boundary. */
@@ -320,7 +365,10 @@ export class ClockScene {
   _readyPose() {
     return {
       shiftX: 0,
+      leanX: 0,
       sit: 0,
+      stool: 0,
+      stride: 0,
       drop: 0,
       headTilt: 0,
       left: copyPoint(READY_LEFT),
@@ -343,7 +391,10 @@ export class ClockScene {
   _lerpPose(a, b, t) {
     return {
       shiftX: lerp(a.shiftX, b.shiftX, t),
+      leanX: lerp(a.leanX, b.leanX, t),
       sit: lerp(a.sit, b.sit, t),
+      stool: lerp(a.stool, b.stool, t),
+      stride: lerp(a.stride, b.stride, t),
       drop: lerp(a.drop, b.drop, t),
       headTilt: lerp(a.headTilt, b.headTilt, t),
       left: { x: lerp(a.left.x, b.left.x, t), y: lerp(a.left.y, b.left.y, t) },
@@ -355,49 +406,74 @@ export class ClockScene {
     };
   }
 
-  _poseForMove(type, side) {
+  _starePose(side) {
     const pose = this._readyPose();
-
-    if (type === 'sit') {
-      pose.sit = 1;
-      pose.headTilt = 0.04;
-      pose.left = { x: -0.16, y: 0.70 };
-      pose.right = { x: 0.16, y: 0.70 };
-      pose.leftTool = 0;
-      pose.rightTool = 0;
-      return pose;
-    }
-
-    if (type === 'hide') {
-      const drop = 1.38;
-      const shiftX = side * 0.06;
-      pose.shiftX = shiftX;
-      pose.drop = drop;
-      pose.left = { x: shiftX - 0.185, y: 0.56 + drop };
-      pose.right = { x: shiftX + 0.185, y: 0.56 + drop };
-      pose.leftTool = 0;
-      pose.rightTool = 0;
-      return pose;
-    }
-
-    if (type === 'stretch') {
-      const shiftX = side * 0.045;
-      pose.shiftX = shiftX;
-      pose.drop = -0.04;
-      pose.headTilt = 0.03;
-      pose.left = { x: shiftX - 0.105, y: -0.36 };
-      pose.right = { x: shiftX + 0.105, y: -0.36 };
-      pose.leftTool = 0;
-      pose.rightTool = 0;
-      return pose;
-    }
-
-    // Stare: step to one side, put both hands on his hips and watch the clock.
     const shiftX = side * 0.11;
     pose.shiftX = shiftX;
     pose.headTilt = -side * 0.18;
     pose.left = { x: shiftX - 0.165, y: 0.235 };
     pose.right = { x: shiftX + 0.165, y: 0.235 };
+    pose.leftTool = 0;
+    pose.rightTool = 0;
+    return pose;
+  }
+
+  _sitPose() {
+    const pose = this._readyPose();
+    pose.sit = 1;
+    pose.stool = 1;
+    pose.headTilt = 0.04;
+    pose.left = { x: -0.16, y: 0.70 };
+    pose.right = { x: 0.16, y: 0.70 };
+    pose.leftTool = 0;
+    pose.rightTool = 0;
+    return pose;
+  }
+
+  _hidePose(side) {
+    const pose = this._readyPose();
+    const drop = 1.38;
+    const shiftX = side * 0.06;
+    pose.shiftX = shiftX;
+    pose.drop = drop;
+    pose.left = { x: shiftX - 0.185, y: 0.56 + drop };
+    pose.right = { x: shiftX + 0.185, y: 0.56 + drop };
+    pose.leftTool = 0;
+    pose.rightTool = 0;
+    return pose;
+  }
+
+  _stretchPose(side) {
+    const pose = this._readyPose();
+    const shiftX = side * 0.045;
+    pose.shiftX = shiftX;
+    pose.drop = -0.04;
+    pose.headTilt = 0.03;
+    pose.left = { x: shiftX - 0.105, y: -0.36 };
+    pose.right = { x: shiftX + 0.105, y: -0.36 };
+    pose.leftTool = 0;
+    pose.rightTool = 0;
+    return pose;
+  }
+
+  _scratchPose(side) {
+    const pose = this._readyPose();
+    const shiftX = side * 0.05;
+    pose.shiftX = shiftX;
+    pose.leanX = side * 0.02;
+    pose.headTilt = -side * 0.05;
+    pose.left = { x: shiftX - 0.165, y: 0.235 };
+    pose.right = { x: shiftX + 0.06, y: -0.315 };
+    pose.leftTool = 0;
+    pose.rightTool = 0;
+    return pose;
+  }
+
+  _walkPose(x) {
+    const pose = this._readyPose();
+    pose.shiftX = x;
+    pose.left = { x: x - 0.18, y: 0.56 };
+    pose.right = { x: x + 0.18, y: 0.56 };
     pose.leftTool = 0;
     pose.rightTool = 0;
     return pose;
@@ -410,65 +486,312 @@ export class ClockScene {
   }
 
   _buildIdle(clockTime, workDuration) {
-    const daySeed = Math.abs(clockTime.dayKey ?? 0);
-    const index = (
-      (clockTime.minute + daySeed) % IDLE_MOVES.length
-      + IDLE_MOVES.length
-    ) % IDLE_MOVES.length;
-    const type = IDLE_MOVES[index];
-    const side = (clockTime.minute + clockTime.hour + daySeed) % 2 === 0 ? 1 : -1;
+    const seed = hashString(
+      `${clockTime.dayKey ?? 0}:${clockTime.hour}:${clockTime.minute}`
+    );
+    const rng = createRng(seed);
+    const order = shuffle(IDLE_MOVES, rng);
+    const readyBy = 60 - READY_BEFORE_BOUNDARY;
+    const beats = [];
+    let state = {
+      segments: [],
+      cursor: workDuration + 0.35,
+      current: this._readyPose()
+    };
 
-    const moveDuration = { stare: 1.5, sit: 1.7, hide: 1.15, stretch: 1.25 }[type];
-    const enterStart = workDuration + 0.35;
-    const enterEnd = enterStart + moveDuration;
-    const holdPose = this._poseForMove(type, side);
-
-    let exitStart;
-    if (type === 'stretch') {
-      exitStart = Math.min(60 - 5.0 - moveDuration, enterEnd + 2.7);
-    } else {
-      exitStart = 60 - 4.4 - moveDuration;
-    }
-    exitStart = Math.max(exitStart, enterEnd + 1.2);
-    const exitEnd = exitStart + moveDuration;
-
-    const segments = [
-      {
-        kind: 'enter',
-        type,
-        start: enterStart,
-        end: enterEnd,
-        from: this._readyPose(),
-        to: holdPose,
-        ease: easeInOutCubic
-      },
-      {
-        kind: 'exit',
-        type,
-        start: exitStart,
-        end: exitEnd,
-        from: holdPose,
-        to: this._readyPose(),
-        ease: easeInOutCubic
+    for (const type of order) {
+      if (beats.length >= MAX_BEATS_PER_MINUTE) break;
+      const trial = this._makeBeatBuilder(state.segments, state.cursor, state.current);
+      this._buildBeat(trial, type, rng);
+      if (trial.cursor <= readyBy + 0.0001) {
+        state = {
+          segments: trial.segments,
+          cursor: trial.cursor,
+          current: trial.current
+        };
+        beats.push(type);
       }
-    ];
+    }
 
-    return { type, side, holdPose, segments };
+    return { segments: state.segments, beats };
+  }
+
+  _makeBeatBuilder(segments, cursor, startPose) {
+    const scene = this;
+    const state = {
+      segments: [...segments],
+      cursor,
+      current: scene._copyPose(startPose)
+    };
+
+    const api = {
+      get segments() {
+        return state.segments;
+      },
+      get cursor() {
+        return state.cursor;
+      },
+      get current() {
+        return state.current;
+      },
+      move(duration, toPose, type = 'move', ease = easeInOutCubic) {
+        const from = scene._copyPose(state.current);
+        const to = scene._copyPose(toPose);
+        const start = state.cursor;
+        const end = start + duration;
+        state.segments.push({
+          kind: 'move',
+          type,
+          start,
+          end,
+          from,
+          to,
+          sample: (t) => scene._lerpPose(
+            from,
+            to,
+            ease(clamp((t - start) / duration, 0, 1))
+          )
+        });
+        state.cursor = end;
+        state.current = scene._copyPose(to);
+        return api;
+      },
+      hold(duration) {
+        state.cursor += duration;
+        return api;
+      },
+      action(duration, type, sample, endPose) {
+        const start = state.cursor;
+        const end = start + duration;
+        const from = scene._copyPose(state.current);
+        const to = scene._copyPose(endPose);
+        state.segments.push({
+          kind: 'action',
+          type,
+          start,
+          end,
+          from,
+          to,
+          sample: (t) => sample(t, start, end)
+        });
+        state.cursor = end;
+        state.current = scene._copyPose(to);
+        return api;
+      }
+    };
+    return api;
+  }
+
+  _buildBeat(builder, type, rng) {
+    builder.hold(0.22 + rng() * 0.35);
+
+    if (type === 'sit') {
+      const side = rng() > 0.5 ? 1 : -1;
+      const enter = 1.5 + rng() * 0.25;
+      const hold = 5.0 + rng() * 5.0;
+      const exit = 1.5 + rng() * 0.25;
+      const target = this._sitPose();
+      target.shiftX = side * 0.015;
+      builder.move(enter, target, 'sit');
+      builder.hold(hold);
+      builder.move(exit, this._readyPose(), 'sit');
+      return;
+    }
+
+    if (type === 'hide') {
+      const side = rng() > 0.5 ? 1 : -1;
+      const enter = 1.0 + rng() * 0.2;
+      const hold = 5.0 + rng() * 4.5;
+      const exit = 1.0 + rng() * 0.2;
+      builder.move(enter, this._hidePose(side), 'hide');
+      builder.hold(hold);
+      builder.move(exit, this._readyPose(), 'hide');
+      return;
+    }
+
+    if (type === 'stretch') {
+      const side = rng() > 0.5 ? 1 : -1;
+      const enter = 1.1 + rng() * 0.15;
+      const hold = 1.6 + rng() * 1.1;
+      const exit = 1.05 + rng() * 0.15;
+      builder.move(enter, this._stretchPose(side), 'stretch');
+      builder.hold(hold);
+      builder.move(exit, this._readyPose(), 'stretch');
+      return;
+    }
+
+    if (type === 'scratch') {
+      const side = rng() > 0.5 ? 1 : -1;
+      const pose = this._scratchPose(side);
+      const enter = 0.85 + rng() * 0.15;
+      const duration = 2.4 + rng() * 0.9;
+      const exit = 0.9 + rng() * 0.15;
+      builder.move(enter, pose, 'scratch');
+      builder.action(
+        duration,
+        'scratch',
+        (t, start, end) => this._scratchSample(t, start, end, pose),
+        pose
+      );
+      builder.hold(0.25 + rng() * 0.2);
+      builder.move(exit, this._readyPose(), 'scratch');
+      return;
+    }
+
+    if (type === 'pace') {
+      this._beatPace(builder, rng);
+      return;
+    }
+
+    if (type === 'trip') {
+      this._beatTrip(builder, rng);
+      return;
+    }
+
+    // Stare: step to one side with his hands on his hips and watch the clock.
+    const side = rng() > 0.5 ? 1 : -1;
+    const enter = 1.2 + rng() * 0.35;
+    const hold = 4.8 + rng() * 3.8;
+    const exit = 1.1 + rng() * 0.3;
+    builder.move(enter, this._starePose(side), 'stare');
+    builder.hold(hold);
+    builder.move(exit, this._readyPose(), 'stare');
+  }
+
+  _scratchSample(t, start, end, basePose) {
+    const pose = this._copyPose(basePose);
+    const progress = clamp((t - start) / (end - start), 0, 1);
+    const envelope = Math.sin(Math.PI * progress);
+    const elapsed = t - start;
+    const omega = Math.PI * 2 * 2.6;
+    pose.right = {
+      x: basePose.right.x + Math.sin(elapsed * omega) * 0.020 * envelope,
+      y: basePose.right.y + Math.cos(elapsed * omega) * 0.010 * envelope
+    };
+    pose.headTilt = basePose.headTilt + Math.sin(elapsed * omega * 0.5) * 0.035 * envelope;
+    return pose;
+  }
+
+  _addPaceSegment(builder, fromX, toX, cycles, duration) {
+    builder.action(
+      duration,
+      'pace',
+      (t, start, end) => this._paceSample(t, start, end, fromX, toX, cycles),
+      this._walkPose(toX)
+    );
+  }
+
+  _paceSample(t, start, end, fromX, toX, cycles) {
+    const progress = clamp((t - start) / (end - start), 0, 1);
+    const x = lerp(fromX, toX, easeInOutSine(progress));
+    const direction = Math.sign(toX - fromX) || 1;
+    const phase = progress * Math.PI * 2 * cycles;
+    const stride = Math.sin(phase) * direction;
+    const swing = stride;
+    const leanWave = Math.sin(phase * 0.5);
+
+    const pose = this._walkPose(x);
+    pose.stride = stride;
+    pose.drop = -0.016 * Math.abs(Math.sin(phase));
+    pose.leanX = leanWave * 0.015;
+    pose.headTilt = leanWave * 0.045 * direction;
+    pose.left = {
+      x: x - 0.18 + swing * 0.035,
+      y: 0.56 - Math.abs(swing) * 0.02
+    };
+    pose.right = {
+      x: x + 0.18 - swing * 0.035,
+      y: 0.56 - Math.abs(swing) * 0.02
+    };
+    return pose;
+  }
+
+  _beatPace(builder, rng) {
+    const side = rng() > 0.5 ? 1 : -1;
+    const laps = 2 + (rng() > 0.5 ? 1 : 0);
+    const halfPass = 0.76 + rng() * 0.12;
+    const fullPass = 1.45 + rng() * 0.2;
+
+    builder.move(0.55, this._walkPose(0), 'pace');
+    let x = 0;
+    let target = side * 0.27;
+    this._addPaceSegment(builder, x, target, 1, halfPass);
+    builder.hold(0.14 + rng() * 0.08);
+    x = target;
+
+    for (let lap = 0; lap < laps; lap++) {
+      target = -x;
+      this._addPaceSegment(builder, x, target, 2, fullPass);
+      builder.hold(0.14 + rng() * 0.08);
+      x = target;
+    }
+
+    this._addPaceSegment(builder, x, 0, 1, halfPass);
+    builder.hold(0.1);
+    builder.move(0.65, this._readyPose(), 'pace');
+  }
+
+  _beatTrip(builder, rng) {
+    const side = rng() > 0.5 ? 1 : -1;
+    builder.move(0.55, this._walkPose(side * 0.12), 'trip');
+
+    const flail = this._readyPose();
+    flail.shiftX = side * 0.25;
+    flail.leanX = side * 0.10;
+    flail.sit = 0.10;
+    flail.drop = -0.015;
+    flail.headTilt = side * 0.20;
+    flail.left = { x: side * 0.25 - 0.29, y: 0.16 };
+    flail.right = { x: side * 0.25 + 0.30, y: 0.02 };
+    flail.leftTool = 0;
+    flail.rightTool = 0;
+    builder.move(0.28, flail, 'trip', easeInCubic);
+
+    const down = this._readyPose();
+    down.shiftX = side * 0.30;
+    down.leanX = side * 0.14;
+    down.sit = 0.72;
+    down.drop = 0.05;
+    down.headTilt = side * 0.10;
+    down.left = { x: side * 0.30 - 0.25, y: 0.64 };
+    down.right = { x: side * 0.30 + 0.26, y: 0.63 };
+    down.leftTool = 0;
+    down.rightTool = 0;
+    builder.move(0.32, down, 'trip', easeOutCubic);
+    builder.hold(0.65 + rng() * 0.25);
+
+    const kneel = this._readyPose();
+    kneel.shiftX = side * 0.22;
+    kneel.leanX = side * 0.06;
+    kneel.sit = 0.42;
+    kneel.drop = 0.03;
+    kneel.headTilt = -side * 0.04;
+    kneel.left = { x: side * 0.22 - 0.20, y: 0.62 };
+    kneel.right = { x: side * 0.22 + 0.20, y: 0.62 };
+    kneel.leftTool = 0;
+    kneel.rightTool = 0;
+    builder.move(0.55, kneel, 'trip');
+
+    const recover = this._readyPose();
+    recover.shiftX = side * 0.15;
+    recover.headTilt = -side * 0.13;
+    recover.left = { x: side * 0.15 - 0.185, y: 0.56 };
+    recover.right = { x: side * 0.15 + 0.185, y: 0.56 };
+    recover.leftTool = 0;
+    recover.rightTool = 0;
+    builder.move(0.65, recover, 'trip');
+    builder.hold(0.35);
+    builder.move(0.8, this._readyPose(), 'trip');
   }
 
   _idleActorAt(idle, t) {
-    const [enter, exit] = idle.segments;
-    if (t <= enter.start) return this._readyPose();
-    if (t < enter.end) {
-      const p = (t - enter.start) / (enter.end - enter.start);
-      return this._lerpPose(enter.from, enter.to, easeInOutCubic(p));
+    let last = null;
+    for (const segment of idle.segments) {
+      if (t < segment.start) break;
+      if (t < segment.end) return segment.sample(t);
+      last = segment;
     }
-    if (t <= exit.start) return this._copyPose(idle.holdPose);
-    if (t < exit.end) {
-      const p = (t - exit.start) / (exit.end - exit.start);
-      return this._lerpPose(exit.from, exit.to, easeInOutCubic(p));
-    }
-    return this._readyPose();
+    return last ? this._copyPose(last.to) : this._readyPose();
   }
 
   _buildWork(clockTime) {
@@ -697,7 +1020,10 @@ export class ClockScene {
 
     const actor = {
       shiftX,
+      leanX: 0,
       sit: 0,
+      stool: 0,
+      stride: 0,
       drop: 0,
       headTilt,
       left: erase.target,
@@ -1030,12 +1356,19 @@ export class ClockScene {
 
     const actor = frame.actor;
     const sit = clamp(actor.sit, 0, 1);
+    const stoolAmount = clamp(actor.stool ?? 0, 0, 1);
+    const shift = actor.shiftX;
+    const lean = actor.leanX ?? 0;
+    const torsoDrop = actor.drop + sit * SIT_TORSO_DROP;
+    const topShift = shift + lean;
+    const waistShift = shift + lean * 0.45;
+    const stride = clamp(actor.stride ?? 0, -1, 1);
 
     // A simple wooden stool for the sitting routine. It fades in as he sits
     // and disappears again when he stands up.
-    if (sit > 0.01) {
+    if (stoolAmount > 0.01) {
       ctx.save();
-      ctx.globalAlpha = clamp(sit * 1.25, 0, 1);
+      ctx.globalAlpha = clamp(stoolAmount * 1.25, 0, 1);
 
       ctx.fillStyle = 'rgba(40, 45, 55, 0.12)';
       ctx.beginPath();
@@ -1056,8 +1389,6 @@ export class ClockScene {
 
     if (actor.drop > 1.30) return;
 
-    const shift = actor.shiftX;
-    const torsoDrop = actor.drop + sit * SIT_TORSO_DROP;
     const hair = '#2b2724';
     const skin = '#c99974';
     const skinShade = '#b98562';
@@ -1087,25 +1418,35 @@ export class ClockScene {
     const rightKnee = pointLerp(rightStandKnee, rightSitKnee);
     const rightFoot = pointLerp(rightStandFoot, rightSitFoot);
 
+    // Alternating side-steps for pacing: both legs trail in the step direction
+    // while the body catches up, and the stepping foot lifts slightly.
+    const walkFactor = 1 - sit;
+    leftKnee.x += stride * 0.045 * walkFactor;
+    leftFoot.x += stride * 0.082 * walkFactor;
+    rightKnee.x += stride * 0.045 * walkFactor;
+    rightFoot.x += stride * 0.082 * walkFactor;
+    leftFoot.y -= Math.max(0, stride) * 0.034 * walkFactor;
+    rightFoot.y -= Math.max(0, -stride) * 0.034 * walkFactor;
+
     strokeSegment(ctx, leftHip, leftKnee, 0.115, blueDark);
     strokeSegment(ctx, leftKnee, leftFoot, 0.11, blueDark);
     strokeSegment(ctx, rightHip, rightKnee, 0.115, '#2a5197');
     strokeSegment(ctx, rightKnee, rightFoot, 0.11, '#2a5197');
 
-    // Torso in blue overalls.
+    // Torso in blue overalls. The shoulders lean while the hips stay planted.
     ctx.beginPath();
-    ctx.moveTo(shift - 0.145, -0.06 + torsoDrop);
-    ctx.quadraticCurveTo(shift - 0.175, 0.02 + torsoDrop, shift - 0.138, 0.20 + torsoDrop);
-    ctx.quadraticCurveTo(shift - 0.118, 0.36 + torsoDrop, shift - 0.155, 0.56 + torsoDrop);
+    ctx.moveTo(topShift - 0.145, -0.06 + torsoDrop);
+    ctx.quadraticCurveTo(topShift - 0.175, 0.02 + torsoDrop, waistShift - 0.138, 0.20 + torsoDrop);
+    ctx.quadraticCurveTo(waistShift - 0.118, 0.36 + torsoDrop, shift - 0.155, 0.56 + torsoDrop);
     ctx.lineTo(shift + 0.155, 0.56 + torsoDrop);
-    ctx.quadraticCurveTo(shift + 0.118, 0.36 + torsoDrop, shift + 0.138, 0.20 + torsoDrop);
-    ctx.quadraticCurveTo(shift + 0.175, 0.02 + torsoDrop, shift + 0.145, -0.06 + torsoDrop);
-    ctx.quadraticCurveTo(shift, -0.105 + torsoDrop, shift - 0.145, -0.06 + torsoDrop);
+    ctx.quadraticCurveTo(waistShift + 0.118, 0.36 + torsoDrop, waistShift + 0.138, 0.20 + torsoDrop);
+    ctx.quadraticCurveTo(topShift + 0.175, 0.02 + torsoDrop, topShift + 0.145, -0.06 + torsoDrop);
+    ctx.quadraticCurveTo(topShift, -0.105 + torsoDrop, topShift - 0.145, -0.06 + torsoDrop);
     ctx.closePath();
 
     const torso = ctx.createLinearGradient(
-      shift - 0.16, -0.08 + torsoDrop,
-      shift + 0.16, 0.56 + torsoDrop
+      topShift - 0.16, -0.08 + torsoDrop,
+      topShift + 0.16, 0.56 + torsoDrop
     );
     torso.addColorStop(0, '#3869b9');
     torso.addColorStop(0.55, blue);
@@ -1113,7 +1454,7 @@ export class ClockScene {
     ctx.fillStyle = torso;
     ctx.fill();
 
-    roundRectPath(ctx, shift - 0.072, 0.075 + torsoDrop, 0.144, 0.095, 0.02);
+    roundRectPath(ctx, topShift - 0.072, 0.075 + torsoDrop, 0.144, 0.095, 0.02);
     ctx.fillStyle = 'rgba(10, 28, 72, 0.16)';
     ctx.fill();
     ctx.strokeStyle = 'rgba(9, 24, 63, 0.28)';
@@ -1123,17 +1464,17 @@ export class ClockScene {
     ctx.fillStyle = '#d9b35b';
     for (const side of [-1, 1]) {
       ctx.beginPath();
-      ctx.arc(shift + side * 0.098, 0.058 + torsoDrop, 0.012, 0, TAU);
+      ctx.arc(topShift + side * 0.098, 0.058 + torsoDrop, 0.012, 0, TAU);
       ctx.fill();
     }
 
     // Neck and head, tilted toward whatever he is watching.
     ctx.fillStyle = skinShade;
-    roundRectPath(ctx, shift - 0.036, -0.175 + torsoDrop, 0.072, 0.105, 0.025);
+    roundRectPath(ctx, topShift - 0.036, -0.175 + torsoDrop, 0.072, 0.105, 0.025);
     ctx.fill();
 
     ctx.save();
-    ctx.translate(shift + 0.005, -0.238 + torsoDrop);
+    ctx.translate(topShift + 0.005, -0.238 + torsoDrop);
     ctx.rotate(actor.headTilt);
 
     ctx.fillStyle = hair;
@@ -1183,9 +1524,10 @@ export class ClockScene {
   }
 
   _drawActorArms(ctx, actor, torsoDrop) {
+    const upperShift = actor.shiftX + (actor.leanX ?? 0);
     this._drawArm(
       ctx,
-      { x: actor.shiftX - 0.145, y: -0.065 + torsoDrop },
+      { x: upperShift - 0.145, y: -0.065 + torsoDrop },
       actor.left,
       -POLE_X,
       'cloth',
@@ -1194,7 +1536,7 @@ export class ClockScene {
     );
     this._drawArm(
       ctx,
-      { x: actor.shiftX + 0.145, y: -0.065 + torsoDrop },
+      { x: upperShift + 0.145, y: -0.065 + torsoDrop },
       actor.right,
       POLE_X,
       'brush',

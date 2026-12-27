@@ -206,10 +206,13 @@ away with a cloth in one hand and paints the new one with a brush in the other;
 on the hour he also replaces the hour hand. The strokes are hand-painted rather
 than ruled, with uneven edges, varying pressure, dry-brush gaps and wipe smears.
 
-After each drawing he takes a break before the next minute: he might step aside
-and stare at the clock, sit down on a stool and stand up again later, duck down
-out of sight and return, or stop for a stretch. The painted hands always follow
-the current time, with the hour hand redrawn at each hour like the installation.
+After each drawing he takes a break before the next minute, working through
+several short routines in a shuffled daily order: stepping aside and staring at
+the clock, sitting on a stool and standing up again, ducking out of sight and
+returning, stretching, pacing back and forth, scratching his head, or tripping
+and recovering. Each routine ends with him back in his ready pose before the
+next hand change. The painted hands always follow the current time, with the
+hour hand redrawn at each hour like the installation.
 
 The mode is entirely procedural Canvas artwork — no video or external assets.
 It uses local time by default; set `realTime.timeZone` in `runtime/config.js` to
