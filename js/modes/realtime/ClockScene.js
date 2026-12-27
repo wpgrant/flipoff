@@ -144,7 +144,6 @@ export class ClockScene {
     this._idleTimer = null;
 
     this._back = this._createLayer();
-    this._arm = this._createLayer();
     this._grain = this._createGrain();
     this.painter = new HandPainter();
     this._layerScale = LAYER_SIZE / (2 * OVERSCAN);
@@ -1380,7 +1379,6 @@ export class ClockScene {
     const ctx = this.ctx;
     const { width, height, dpr, layout } = this;
     const { cx, cy, radius: R } = layout;
-    const armsInFront = frame.working && frame.actor.drop < 1.30;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
@@ -1388,7 +1386,6 @@ export class ClockScene {
     this._drawBackdrop(ctx);
     this._drawHousing(ctx);
     this._renderBackLayer(frame);
-    if (armsInFront) this._renderArmLayer(frame);
 
     // Everything inside the circular frosted glass.
     ctx.save();
@@ -1444,22 +1441,6 @@ export class ClockScene {
     this._drawTicks(ctx);
     this._drawHands(ctx, frame);
     ctx.restore();
-
-    // Working hands and tools sit in front of the paint, but stay blurred like
-    // the rest of the performer behind the frosted glass.
-    if (armsInFront) {
-      ctx.save();
-      ctx.globalAlpha = 0.83;
-      ctx.filter = `blur(${Math.max(1.6, R * 0.016)}px)`;
-      ctx.drawImage(
-        this._arm.canvas,
-        cx - R * OVERSCAN,
-        cy - R * OVERSCAN,
-        R * 2 * OVERSCAN,
-        R * 2 * OVERSCAN
-      );
-      ctx.restore();
-    }
 
     // Vignette and inner rim shadow on the glass.
     const edge = ctx.createRadialGradient(cx, cy, R * 0.70, cx, cy, R * 1.02);
@@ -1801,26 +1782,7 @@ export class ClockScene {
     ctx.fill();
     ctx.restore();
 
-    // While he is working, the arms are drawn on the arm layer in front of
-    // the glass. During idle routines they sit behind the glass with the body.
-    if (!frame.working) {
-      this._drawActorArms(ctx, actor, torsoDrop);
-    }
-  }
-
-  _renderArmLayer(frame) {
-    const layer = this._arm;
-    const ctx = layer.ctx;
-
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, LAYER_SIZE, LAYER_SIZE);
-    ctx.setTransform(
-      this._layerScale, 0, 0, this._layerScale,
-      LAYER_SIZE / 2, LAYER_SIZE / 2
-    );
-
-    const actor = frame.actor;
-    const torsoDrop = actor.drop + clamp(actor.sit, 0, 1) * SIT_TORSO_DROP;
+    // Both arms always sit behind the frosted glass with the rest of him.
     this._drawActorArms(ctx, actor, torsoDrop);
   }
 
@@ -1867,21 +1829,44 @@ export class ClockScene {
     );
     const bend = Math.acos(cosBend);
 
-    // Preferred elbow side varies smoothly with hand height: elbows hang
-    // outward when the hand is low, and lift outward when the hand goes up.
-    const height = clamp((shoulder.y - target.y + 0.03) / 0.22, 0, 1);
-    const smoothHeight = height * height * (3 - 2 * height);
-    const belowAngle = side > 0 ? 65 * DEG : 115 * DEG;
-    const aboveAngle = side > 0 ? -30 * DEG : 210 * DEG;
-    const preferredAngle = lerp(belowAngle, aboveAngle, smoothHeight);
-    const score = (angle) => Math.cos(angle - preferredAngle);
-    const elbowAngle = score(baseAngle - bend) >= score(baseAngle + bend)
-      ? baseAngle - bend
-      : baseAngle + bend;
-    const elbow = {
-      x: shoulder.x + Math.cos(elbowAngle) * l1,
-      y: shoulder.y + Math.sin(elbowAngle) * l1
+    // Candidate elbows, then pick the anatomically natural one:
+    //  - a hand on the opposite side of the body folds the elbow down in front
+    //    of the torso rather than wrapping the arm over the head,
+    //  - a low hand keeps the elbow below the shoulder and outward,
+    //  - a raised hand on his own side lets the elbow lift out to the side.
+    const makeElbow = (angle) => ({
+      x: shoulder.x + Math.cos(angle) * l1,
+      y: shoulder.y + Math.sin(angle) * l1
+    });
+    const elbowA = makeElbow(baseAngle - bend);
+    const elbowB = makeElbow(baseAngle + bend);
+    const outward = (a, b) => {
+      const diff = side * (a.x - b.x);
+      if (Math.abs(diff) > 0.002) return diff > 0 ? a : b;
+      return Math.abs(a.y - b.y) > 0.002 ? (a.y > b.y ? a : b) : a;
     };
+    const lower = (a, b) => {
+      const diff = a.y - b.y;
+      if (Math.abs(diff) > 0.002) return diff > 0 ? a : b;
+      return side * (a.x - b.x) >= 0 ? a : b;
+    };
+
+    const crossBody = side > 0
+      ? target.x < shoulder.x - 0.12
+      : target.x > shoulder.x + 0.12;
+    let elbow;
+    if (crossBody) {
+      elbow = lower(elbowA, elbowB);
+    } else if (target.y >= shoulder.y - 0.02) {
+      const aLow = elbowA.y >= shoulder.y + 0.005;
+      const bLow = elbowB.y >= shoulder.y + 0.005;
+      if (aLow && bLow) elbow = outward(elbowA, elbowB);
+      else if (aLow) elbow = elbowA;
+      else if (bLow) elbow = elbowB;
+      else elbow = lower(elbowA, elbowB);
+    } else {
+      elbow = outward(elbowA, elbowB);
+    }
 
     const forearmAngle = Math.atan2(elbow.y - wrist.y, elbow.x - wrist.x);
     const gripOffset = tool === 'brush' ? 0.048 : 0.018;
