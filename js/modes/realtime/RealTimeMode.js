@@ -90,7 +90,7 @@ export class RealTimeMode extends Mode {
     const time = getClockTime(date, this.timeZone);
     this._lastMinuteKey = minuteKey(time);
     this._updateLabel(time);
-    this.scene.setSettled(time);
+    this.scene.showMoment(time, { schedule: !this._reducedMotion.matches });
   }
 
   _updateLabel(time) {
@@ -122,10 +122,12 @@ export class RealTimeMode extends Mode {
     this._lastMinuteKey = key;
     this._updateLabel(time);
 
-    if (this._reducedMotion.matches || lateBy > 1800) {
-      this.scene.setSettled(time);
+    if (this._reducedMotion.matches) {
+      this.scene.showMoment(time, { schedule: false });
+    } else if (lateBy > 1800) {
+      this.scene.showMoment(time);
     } else {
-      this.scene.startTransition(time, lateBy);
+      this.scene.playMinute(time, lateBy);
     }
 
     this._scheduleBoundary();

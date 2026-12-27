@@ -1,20 +1,23 @@
+import {
+  HandPainter,
+  MINUTE_LENGTH,
+  HOUR_LENGTH
+} from './paintedHands.js';
+
 const TAU = Math.PI * 2;
 const DEG = Math.PI / 180;
 
 const OVERSCAN = 1.08;
 const LAYER_SIZE = 640;
 
-const MINUTE_LENGTH = 0.50;
-const MINUTE_WIDTH = 0.029;
-const HOUR_LENGTH = 0.37;
-const HOUR_WIDTH = 0.036;
-const HUB_RADIUS = 0.028;
-
-const IDLE_POINT = { x: 0.20, y: 0.31 };
+const SIT_TORSO_DROP = 0.12;
+const READY_LEFT = { x: -0.185, y: 0.56 };
+const READY_RIGHT = { x: 0.185, y: 0.56 };
 const POLE_X = 0.45;
 const POLE_Y = 0.9;
 
 const TICK_MINUTES = Array.from({ length: 60 }, (_, index) => index);
+const IDLE_MOVES = ['stare', 'sit', 'hide', 'stretch'];
 
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
@@ -32,6 +35,10 @@ function easeInOutCubic(t) {
 
 function easeInOutSine(t) {
   return -(Math.cos(Math.PI * t) - 1) / 2;
+}
+
+function linear(t) {
+  return t;
 }
 
 function pointOnRay(angle, radius) {
@@ -66,11 +73,15 @@ function strokeSegment(ctx, from, to, width, color) {
   ctx.stroke();
 }
 
+function copyPoint(point) {
+  return { x: point.x, y: point.y };
+}
+
 /**
  * Canvas rendering for the Real Time clock.
  *
  * The dial is drawn in a normalized coordinate system where the clock face
- * has radius 1 and the pivot sits at (0, 0).  Everything behind the frosted
+ * has radius 1 and the pivot sits at (0, 0). Everything behind the frosted
  * glass is rendered to a smaller offscreen canvas and blurred when composited,
  * while the ticks and painted hands stay crisp on the glass.
  */
@@ -85,13 +96,14 @@ export class ClockScene {
     this.layout = null;
 
     this._lastFrame = null;
-    this._animation = null;
+    this._live = null;
     this._raf = null;
+    this._idleTimer = null;
 
     this._back = this._createLayer();
     this._arm = this._createLayer();
     this._grain = this._createGrain();
-
+    this.painter = new HandPainter();
     this._layerScale = LAYER_SIZE / (2 * OVERSCAN);
   }
 
@@ -166,7 +178,6 @@ export class ClockScene {
       cx,
       cy,
       radius,
-      margin,
       door: {
         x: width - margin - doorW,
         y: height - margin - doorH,
@@ -176,52 +187,70 @@ export class ClockScene {
     };
   }
 
-  setSettled(clockTime) {
-    this._cancelAnimation();
-    this._drawFrame(this._settledFrame(clockTime));
-  }
+  /* ---------------------------------------------------------------------- */
+  /* Performance controller                                                 */
+  /* ---------------------------------------------------------------------- */
 
-  startTransition(clockTime, elapsedMs = 0) {
-    this._cancelAnimation();
+  /**
+   * Jump to whatever the performer should be doing at this minute and second,
+   * then schedule any remaining idle routines in the minute.
+   */
+  showMoment(clockTime, { schedule = true } = {}) {
+    this._clearLive();
+    const plan = this._buildMinutePlan(clockTime);
 
-    const transition = this._buildTransition(clockTime);
-    if (elapsedMs >= transition.duration * 1000) {
-      this._drawFrame(this._settledFrame(clockTime));
+    if (!schedule) {
+      this._drawFrame(this._minuteFrameAt(plan, plan.work.duration));
       return;
     }
 
-    const startedAt = performance.now() - Math.max(0, elapsedMs);
-    this._animation = { clockTime, transition, startedAt };
+    const rawT = clamp(clockTime.second ?? 0, 0, 59.999);
+    let t = rawT;
+    if (rawT < plan.work.duration) {
+      t = plan.work.duration;
+    } else {
+      const [enter, exit] = plan.idle.segments;
+      if (rawT >= enter.start && rawT < enter.end) t = enter.end;
+      else if (rawT >= exit.start && rawT < exit.end) t = exit.end;
+    }
 
-    const tick = (now) => {
-      if (!this._animation) return;
+    this._live = { plan, minuteStartPerf: performance.now() - rawT * 1000 };
+    this._drawFrame(this._minuteFrameAt(plan, t));
+    this._scheduleNextIdle(plan, t);
+  }
 
-      const seconds = Math.max(0, (now - this._animation.startedAt) / 1000);
-      if (seconds >= transition.duration) {
-        this._animation = null;
-        this._raf = null;
-        this._drawFrame(this._settledFrame(clockTime));
-        return;
-      }
+  /** Start a new minute, already elapsedMs past the boundary. */
+  playMinute(clockTime, elapsedMs = 0) {
+    this._clearLive();
+    const plan = this._buildMinutePlan(clockTime);
+    const elapsed = Math.max(0, elapsedMs);
+    const live = { plan, minuteStartPerf: performance.now() - elapsed };
+    this._live = live;
 
-      this._drawFrame(this._frameAt(transition, seconds));
-      this._raf = requestAnimationFrame(tick);
-    };
-
-    this._raf = requestAnimationFrame(tick);
+    if (elapsed < plan.work.duration * 1000) {
+      this._runWork(live);
+    } else {
+      const t = elapsed / 1000;
+      this._drawFrame(this._minuteFrameAt(plan, t));
+      this._scheduleNextIdle(plan, t);
+    }
   }
 
   destroy() {
-    this._cancelAnimation();
+    this._clearLive();
     this._lastFrame = null;
   }
 
-  _cancelAnimation() {
+  _clearLive() {
     if (this._raf) {
       cancelAnimationFrame(this._raf);
       this._raf = null;
     }
-    this._animation = null;
+    if (this._idleTimer) {
+      clearTimeout(this._idleTimer);
+      this._idleTimer = null;
+    }
+    this._live = null;
   }
 
   _drawFrame(frame) {
@@ -230,25 +259,219 @@ export class ClockScene {
     this._render(frame);
   }
 
+  _runWork(live) {
+    const tick = (now) => {
+      if (this._live !== live) return;
+      const t = (now - live.minuteStartPerf) / 1000;
+      const duration = live.plan.work.duration;
+      if (t >= duration) {
+        this._raf = null;
+        this._drawFrame(this._minuteFrameAt(live.plan, duration));
+        this._scheduleNextIdle(live.plan, duration);
+        return;
+      }
+      this._drawFrame(this._minuteFrameAt(live.plan, Math.max(0, t)));
+      this._raf = requestAnimationFrame(tick);
+    };
+    this._raf = requestAnimationFrame(tick);
+  }
+
+  _scheduleNextIdle(plan, afterT) {
+    if (!this._live) return;
+    const next = plan.idle.segments.find((segment) => segment.end > afterT + 0.0005);
+    if (!next) return;
+    const elapsedMs = performance.now() - this._live.minuteStartPerf;
+    const delay = Math.max(0, next.start * 1000 - elapsedMs);
+    this._idleTimer = setTimeout(() => {
+      this._idleTimer = null;
+      this._runIdleSegment(next);
+    }, delay);
+  }
+
+  _runIdleSegment(segment) {
+    const live = this._live;
+    if (!live) return;
+    const nowT = (performance.now() - live.minuteStartPerf) / 1000;
+    if (nowT >= segment.end) {
+      this._drawFrame(this._minuteFrameAt(live.plan, segment.end));
+      this._scheduleNextIdle(live.plan, segment.end);
+      return;
+    }
+
+    const tick = (now) => {
+      if (this._live !== live) return;
+      const t = (now - live.minuteStartPerf) / 1000;
+      if (t >= segment.end) {
+        this._raf = null;
+        this._drawFrame(this._minuteFrameAt(live.plan, segment.end));
+        this._scheduleNextIdle(live.plan, segment.end);
+        return;
+      }
+      this._drawFrame(this._minuteFrameAt(live.plan, Math.max(t, segment.start)));
+      this._raf = requestAnimationFrame(tick);
+    };
+    this._raf = requestAnimationFrame(tick);
+  }
+
   /* ---------------------------------------------------------------------- */
-  /* Timeline                                                               */
+  /* Minute plans                                                           */
   /* ---------------------------------------------------------------------- */
 
-  _settledFrame(clockTime) {
-    const minuteAngle = (clockTime.minute % 60) * 6 * DEG;
-    const hourAngle = (clockTime.hour % 12) * 30 * DEG;
+  _readyPose() {
     return {
-      hands: [
-        { angle: hourAngle, len: HOUR_LENGTH, from: 0, width: HOUR_WIDTH },
-        { angle: minuteAngle, len: MINUTE_LENGTH, from: 0, width: MINUTE_WIDTH }
-      ],
-      target: { ...IDLE_POINT },
-      tool: 'cloth',
-      wobble: 0
+      shiftX: 0,
+      sit: 0,
+      drop: 0,
+      headTilt: 0,
+      left: copyPoint(READY_LEFT),
+      right: copyPoint(READY_RIGHT),
+      leftTool: 1,
+      rightTool: 1,
+      wobbleL: 0,
+      wobbleR: 0
     };
   }
 
-  _buildTransition(clockTime) {
+  _copyPose(pose) {
+    return {
+      ...pose,
+      left: copyPoint(pose.left),
+      right: copyPoint(pose.right)
+    };
+  }
+
+  _lerpPose(a, b, t) {
+    return {
+      shiftX: lerp(a.shiftX, b.shiftX, t),
+      sit: lerp(a.sit, b.sit, t),
+      drop: lerp(a.drop, b.drop, t),
+      headTilt: lerp(a.headTilt, b.headTilt, t),
+      left: { x: lerp(a.left.x, b.left.x, t), y: lerp(a.left.y, b.left.y, t) },
+      right: { x: lerp(a.right.x, b.right.x, t), y: lerp(a.right.y, b.right.y, t) },
+      leftTool: lerp(a.leftTool, b.leftTool, t),
+      rightTool: lerp(a.rightTool, b.rightTool, t),
+      wobbleL: 0,
+      wobbleR: 0
+    };
+  }
+
+  _poseForMove(type, side) {
+    const pose = this._readyPose();
+
+    if (type === 'sit') {
+      pose.sit = 1;
+      pose.headTilt = 0.04;
+      pose.left = { x: -0.16, y: 0.70 };
+      pose.right = { x: 0.16, y: 0.70 };
+      pose.leftTool = 0;
+      pose.rightTool = 0;
+      return pose;
+    }
+
+    if (type === 'hide') {
+      const drop = 1.38;
+      const shiftX = side * 0.06;
+      pose.shiftX = shiftX;
+      pose.drop = drop;
+      pose.left = { x: shiftX - 0.185, y: 0.56 + drop };
+      pose.right = { x: shiftX + 0.185, y: 0.56 + drop };
+      pose.leftTool = 0;
+      pose.rightTool = 0;
+      return pose;
+    }
+
+    if (type === 'stretch') {
+      const shiftX = side * 0.045;
+      pose.shiftX = shiftX;
+      pose.drop = -0.04;
+      pose.headTilt = 0.03;
+      pose.left = { x: shiftX - 0.105, y: -0.36 };
+      pose.right = { x: shiftX + 0.105, y: -0.36 };
+      pose.leftTool = 0;
+      pose.rightTool = 0;
+      return pose;
+    }
+
+    // Stare: step to one side, put both hands on his hips and watch the clock.
+    const shiftX = side * 0.11;
+    pose.shiftX = shiftX;
+    pose.headTilt = -side * 0.18;
+    pose.left = { x: shiftX - 0.165, y: 0.235 };
+    pose.right = { x: shiftX + 0.165, y: 0.235 };
+    pose.leftTool = 0;
+    pose.rightTool = 0;
+    return pose;
+  }
+
+  _buildMinutePlan(clockTime) {
+    const work = this._buildWork(clockTime);
+    const idle = this._buildIdle(clockTime, work.duration);
+    return { clockTime, work, idle };
+  }
+
+  _buildIdle(clockTime, workDuration) {
+    const daySeed = Math.abs(clockTime.dayKey ?? 0);
+    const index = (
+      (clockTime.minute + daySeed) % IDLE_MOVES.length
+      + IDLE_MOVES.length
+    ) % IDLE_MOVES.length;
+    const type = IDLE_MOVES[index];
+    const side = (clockTime.minute + clockTime.hour + daySeed) % 2 === 0 ? 1 : -1;
+
+    const moveDuration = { stare: 1.5, sit: 1.7, hide: 1.15, stretch: 1.25 }[type];
+    const enterStart = workDuration + 0.35;
+    const enterEnd = enterStart + moveDuration;
+    const holdPose = this._poseForMove(type, side);
+
+    let exitStart;
+    if (type === 'stretch') {
+      exitStart = Math.min(60 - 5.0 - moveDuration, enterEnd + 2.7);
+    } else {
+      exitStart = 60 - 4.4 - moveDuration;
+    }
+    exitStart = Math.max(exitStart, enterEnd + 1.2);
+    const exitEnd = exitStart + moveDuration;
+
+    const segments = [
+      {
+        kind: 'enter',
+        type,
+        start: enterStart,
+        end: enterEnd,
+        from: this._readyPose(),
+        to: holdPose,
+        ease: easeInOutCubic
+      },
+      {
+        kind: 'exit',
+        type,
+        start: exitStart,
+        end: exitEnd,
+        from: holdPose,
+        to: this._readyPose(),
+        ease: easeInOutCubic
+      }
+    ];
+
+    return { type, side, holdPose, segments };
+  }
+
+  _idleActorAt(idle, t) {
+    const [enter, exit] = idle.segments;
+    if (t <= enter.start) return this._readyPose();
+    if (t < enter.end) {
+      const p = (t - enter.start) / (enter.end - enter.start);
+      return this._lerpPose(enter.from, enter.to, easeInOutCubic(p));
+    }
+    if (t <= exit.start) return this._copyPose(idle.holdPose);
+    if (t < exit.end) {
+      const p = (t - exit.start) / (exit.end - exit.start);
+      return this._lerpPose(exit.from, exit.to, easeInOutCubic(p));
+    }
+    return this._readyPose();
+  }
+
+  _buildWork(clockTime) {
     const newMinute = clockTime.minute % 60;
     const newHour = clockTime.hour % 24;
     const oldMinute = (newMinute + 59) % 60;
@@ -262,165 +485,266 @@ export class ClockScene {
       hour: (newHour % 12) * 30 * DEG
     };
 
-    const phases = [];
-    let cursor = 0;
+    const keys = {
+      oldMinute: `${oldHour % 12}:${oldMinute}`,
+      minute: `${newHour % 12}:${newMinute}`,
+      oldHour: `${oldHour % 12}`,
+      hour: `${newHour % 12}`
+    };
 
-    const add = (duration, phase) => {
-      const entry = { ...phase, t0: cursor, t1: cursor + duration };
-      phases.push(entry);
-      cursor += duration;
+    const eraseTrack = [];
+    const drawTrack = [];
+    const cursors = { erase: 0, draw: 0 };
+
+    const trackFor = (arm) => (arm === 'erase' ? eraseTrack : drawTrack);
+    const readyFor = (arm) => (arm === 'erase' ? READY_LEFT : READY_RIGHT);
+
+    const add = (arm, duration, segment) => {
+      const track = trackFor(arm);
+      const t0 = cursors[arm];
+      const entry = { ...segment, t0, t1: t0 + duration };
+      track.push(entry);
+      cursors[arm] = t0 + duration;
       return entry;
     };
 
-    const moveTo = (point, tool) => add(0.85, {
-      type: 'move',
-      from: { ...phases[phases.length - 1].to },
-      to: point,
-      tool,
-      ease: easeInOutCubic
-    });
+    const hold = (arm, duration) => {
+      if (duration <= 0.0001) return;
+      const track = trackFor(arm);
+      const point = track.length ? track[track.length - 1].to : readyFor(arm);
+      add(arm, duration, {
+        type: 'hold',
+        from: copyPoint(point),
+        to: copyPoint(point),
+        ease: linear
+      });
+    };
 
-    const wipe = (hand, angle, length, duration) => add(duration, {
-      type: 'wipe',
-      hand,
-      angle,
-      from: pointOnRay(angle, 0.07),
-      to: pointOnRay(angle, length + 0.035),
-      tool: 'cloth',
-      ease: easeInOutSine
-    });
-
-    const paint = (hand, angle, length, duration) => add(duration, {
-      type: 'paint',
-      hand,
-      angle,
-      from: pointOnRay(angle, 0.04),
-      to: pointOnRay(angle, length),
-      tool: 'brush',
-      ease: easeInOutSine
-    });
-
-    // Pick up the cloth and wipe the previous minute away.
-    add(0.9, {
-      type: 'move',
-      from: { ...IDLE_POINT },
+    // Eraser arm (left hand, yellow cloth).
+    add('erase', 0.9, {
+      type: 'reach',
+      from: copyPoint(READY_LEFT),
       to: pointOnRay(angles.oldMinute, 0.07),
-      tool: 'cloth',
       ease: easeInOutCubic
     });
-    const minuteWipe = wipe('minute', angles.oldMinute, MINUTE_LENGTH, 1.9);
+    const minuteWipe = add('erase', hourChanged ? 1.8 : 1.9, {
+      type: 'wipe',
+      hand: 'minute',
+      angle: angles.oldMinute,
+      from: pointOnRay(angles.oldMinute, 0.07),
+      to: pointOnRay(angles.oldMinute, MINUTE_LENGTH + 0.035),
+      ease: easeInOutSine
+    });
 
     let hourWipe = null;
     let hourPaint = null;
 
     if (hourChanged) {
-      // On the hour, clean the hour hand too before painting the new time.
-      moveTo(pointOnRay(angles.oldHour, 0.06), 'cloth');
-      hourWipe = wipe('hour', angles.oldHour, HOUR_LENGTH, 1.5);
-      moveTo(pointOnRay(angles.minute, 0.04), 'brush');
-      const minutePaint = paint('minute', angles.minute, MINUTE_LENGTH, 2.2);
-      moveTo(pointOnRay(angles.hour, 0.035), 'brush');
-      hourPaint = paint('hour', angles.hour, HOUR_LENGTH, 1.6);
-      moveTo({ ...IDLE_POINT }, 'cloth');
-
-      return {
-        angles,
-        hourChanged: true,
-        phases,
-        minuteWipe,
-        hourWipe,
-        minutePaint,
-        hourPaint,
-        duration: cursor
-      };
+      const reachHour = add('erase', 0.85, {
+        type: 'reach',
+        from: copyPoint(minuteWipe.to),
+        to: pointOnRay(angles.oldHour, 0.07),
+        ease: easeInOutCubic
+      });
+      hourWipe = add('erase', 1.5, {
+        type: 'wipe',
+        hand: 'hour',
+        angle: angles.oldHour,
+        from: copyPoint(reachHour.to),
+        to: pointOnRay(angles.oldHour, HOUR_LENGTH + 0.035),
+        ease: easeInOutSine
+      });
+      add('erase', 1.0, {
+        type: 'return',
+        from: copyPoint(hourWipe.to),
+        to: copyPoint(READY_LEFT),
+        ease: easeInOutCubic
+      });
+    } else {
+      add('erase', 1.0, {
+        type: 'return',
+        from: copyPoint(minuteWipe.to),
+        to: copyPoint(READY_LEFT),
+        ease: easeInOutCubic
+      });
     }
 
-    moveTo(pointOnRay(angles.minute, 0.04), 'brush');
-    const minutePaint = paint('minute', angles.minute, MINUTE_LENGTH, 2.2);
-    moveTo({ ...IDLE_POINT }, 'cloth');
+    // Drawing arm (right hand, brush).
+    let minutePaint;
+    if (hourChanged) {
+      hold('draw', 5.8);
+
+      const reachMinute = add('draw', 0.9, {
+        type: 'reach',
+        from: copyPoint(READY_RIGHT),
+        to: pointOnRay(angles.minute, 0.04),
+        ease: easeInOutCubic
+      });
+      minutePaint = add('draw', 2.2, {
+        type: 'paint',
+        hand: 'minute',
+        angle: angles.minute,
+        from: copyPoint(reachMinute.to),
+        to: pointOnRay(angles.minute, MINUTE_LENGTH),
+        ease: easeInOutSine
+      });
+
+      const reachHour = add('draw', 0.85, {
+        type: 'reach',
+        from: copyPoint(minutePaint.to),
+        to: pointOnRay(angles.hour, 0.035),
+        ease: easeInOutCubic
+      });
+      hourPaint = add('draw', 1.6, {
+        type: 'paint',
+        hand: 'hour',
+        angle: angles.hour,
+        from: copyPoint(reachHour.to),
+        to: pointOnRay(angles.hour, HOUR_LENGTH),
+        ease: easeInOutSine
+      });
+
+      add('draw', 1.0, {
+        type: 'return',
+        from: copyPoint(hourPaint.to),
+        to: copyPoint(READY_RIGHT),
+        ease: easeInOutCubic
+      });
+    } else {
+      hold('draw', 3.4);
+
+      const reachMinute = add('draw', 1.0, {
+        type: 'reach',
+        from: copyPoint(READY_RIGHT),
+        to: pointOnRay(angles.minute, 0.04),
+        ease: easeInOutCubic
+      });
+      minutePaint = add('draw', 2.2, {
+        type: 'paint',
+        hand: 'minute',
+        angle: angles.minute,
+        from: copyPoint(reachMinute.to),
+        to: pointOnRay(angles.minute, MINUTE_LENGTH),
+        ease: easeInOutSine
+      });
+
+      add('draw', 1.1, {
+        type: 'return',
+        from: copyPoint(minutePaint.to),
+        to: copyPoint(READY_RIGHT),
+        ease: easeInOutCubic
+      });
+    }
+
+    const duration = cursors.draw;
+    hold('erase', duration - cursors.erase);
 
     return {
+      duration,
       angles,
-      hourChanged: false,
-      phases,
+      keys,
+      hourChanged,
+      eraseTrack,
+      drawTrack,
       minuteWipe,
-      hourWipe: null,
+      hourWipe,
       minutePaint,
-      hourPaint: null,
-      duration: cursor
+      hourPaint
     };
   }
 
-  _frameAt(transition, t) {
-    const { angles, phases, hourChanged } = transition;
-
-    let active = phases[phases.length - 1];
-    for (const phase of phases) {
-      if (t >= phase.t0 && t < phase.t1) {
-        active = phase;
-        break;
-      }
+  _sampleArm(track, t) {
+    let current = null;
+    for (const segment of track) {
+      if (t < segment.t0) break;
+      current = segment;
+    }
+    if (!current) {
+      return { target: copyPoint(track[0].from), wobble: 0 };
+    }
+    if (t >= current.t1) {
+      return { target: copyPoint(current.to), wobble: 0 };
     }
 
-    const progress = clamp((t - active.t0) / (active.t1 - active.t0), 0, 1);
-    const eased = active.ease(progress);
-    const target = {
-      x: lerp(active.from.x, active.to.x, eased),
-      y: lerp(active.from.y, active.to.y, eased)
+    const progress = clamp((t - current.t0) / (current.t1 - current.t0), 0, 1);
+    const eased = current.ease(progress);
+    return {
+      target: {
+        x: lerp(current.from.x, current.to.x, eased),
+        y: lerp(current.from.y, current.to.y, eased)
+      },
+      wobble: current.type === 'wipe' ? progress * Math.PI * 5 : 0
     };
-    const radius = Math.hypot(target.x, target.y);
+  }
+
+  _settledHands(work) {
+    return [
+      { kind: 'hour', key: work.keys.hour, angle: work.angles.hour, mode: 'full' },
+      { kind: 'minute', key: work.keys.minute, angle: work.angles.minute, mode: 'full' }
+    ];
+  }
+
+  _workFrameAt(work, t) {
+    const erase = this._sampleArm(work.eraseTrack, t);
+    const draw = this._sampleArm(work.drawTrack, t);
+    const { angles, keys, hourChanged } = work;
+
+    const eraseRadius = Math.hypot(erase.target.x, erase.target.y);
+    const drawRadius = Math.hypot(draw.target.x, draw.target.y);
+    const targetSum = erase.target.x + draw.target.x;
+    const shiftX = clamp(targetSum * 0.18, -0.13, 0.13);
+    const headTilt = clamp(targetSum * 0.24, -0.14, 0.14);
+
+    const actor = {
+      shiftX,
+      sit: 0,
+      drop: 0,
+      headTilt,
+      left: erase.target,
+      right: draw.target,
+      leftTool: 1,
+      rightTool: 1,
+      wobbleL: erase.wobble,
+      wobbleR: 0
+    };
 
     const hands = [];
+    const pushOld = (kind, key, angle, length, wipe) => {
+      if (!wipe) return;
+      if (t < wipe.t0) {
+        hands.push({ kind, key, angle, mode: 'full' });
+      } else if (t < wipe.t1 && eraseRadius < length + 0.03) {
+        hands.push({ kind, key, angle, mode: 'erase', radius: eraseRadius });
+      }
+    };
+    const pushNew = (kind, key, angle, paint) => {
+      if (!paint) return;
+      if (t >= paint.t1) {
+        hands.push({ kind, key, angle, mode: 'full' });
+      } else if (t >= paint.t0 && drawRadius > 0.006) {
+        hands.push({ kind, key, angle, mode: 'paint', radius: drawRadius });
+      }
+    };
 
     if (hourChanged) {
-      const { hourWipe, hourPaint, minuteWipe, minutePaint } = transition;
-
-      // Hour hand: old paint gets wiped away, then the new hour is painted.
-      if (t < hourWipe.t0) {
-        hands.push({ angle: angles.oldHour, len: HOUR_LENGTH, from: 0, width: HOUR_WIDTH });
-      } else if (t < hourWipe.t1) {
-        const from = clamp(radius - 0.048, 0, HOUR_LENGTH - 0.006);
-        hands.push({ angle: angles.oldHour, len: HOUR_LENGTH, from, width: HOUR_WIDTH });
-      } else if (t >= hourPaint.t1) {
-        hands.push({ angle: angles.hour, len: HOUR_LENGTH, from: 0, width: HOUR_WIDTH });
-      } else if (t >= hourPaint.t0) {
-        const len = clamp(radius, 0.008, HOUR_LENGTH);
-        hands.push({ angle: angles.hour, len, from: 0, width: HOUR_WIDTH });
-      }
-
-      // Minute hand.
-      if (t < minuteWipe.t0) {
-        hands.push({ angle: angles.oldMinute, len: MINUTE_LENGTH, from: 0, width: MINUTE_WIDTH });
-      } else if (t < minuteWipe.t1) {
-        const from = clamp(radius - 0.048, 0, MINUTE_LENGTH - 0.006);
-        hands.push({ angle: angles.oldMinute, len: MINUTE_LENGTH, from, width: MINUTE_WIDTH });
-      } else if (t >= minutePaint.t1) {
-        hands.push({ angle: angles.minute, len: MINUTE_LENGTH, from: 0, width: MINUTE_WIDTH });
-      } else if (t >= minutePaint.t0) {
-        const len = clamp(radius, 0.008, MINUTE_LENGTH);
-        hands.push({ angle: angles.minute, len, from: 0, width: MINUTE_WIDTH });
-      }
+      pushOld('hour', keys.oldHour, angles.oldHour, HOUR_LENGTH, work.hourWipe);
+      pushNew('hour', keys.hour, angles.hour, work.hourPaint);
     } else {
-      hands.push({ angle: angles.hour, len: HOUR_LENGTH, from: 0, width: HOUR_WIDTH });
-
-      if (t < transition.minuteWipe.t0) {
-        hands.push({ angle: angles.oldMinute, len: MINUTE_LENGTH, from: 0, width: MINUTE_WIDTH });
-      } else if (t < transition.minuteWipe.t1) {
-        const from = clamp(radius - 0.048, 0, MINUTE_LENGTH - 0.006);
-        hands.push({ angle: angles.oldMinute, len: MINUTE_LENGTH, from, width: MINUTE_WIDTH });
-      } else if (t >= transition.minutePaint.t1) {
-        hands.push({ angle: angles.minute, len: MINUTE_LENGTH, from: 0, width: MINUTE_WIDTH });
-      } else if (t >= transition.minutePaint.t0) {
-        const len = clamp(radius, 0.008, MINUTE_LENGTH);
-        hands.push({ angle: angles.minute, len, from: 0, width: MINUTE_WIDTH });
-      }
+      hands.push({ kind: 'hour', key: keys.hour, angle: angles.hour, mode: 'full' });
     }
 
+    pushOld('minute', keys.oldMinute, angles.oldMinute, MINUTE_LENGTH, work.minuteWipe);
+    pushNew('minute', keys.minute, angles.minute, work.minutePaint);
+
+    return { actor, working: true, hands };
+  }
+
+  _minuteFrameAt(plan, t) {
+    if (t < plan.work.duration) return this._workFrameAt(plan.work, t);
     return {
-      hands,
-      target,
-      tool: active.tool,
-      wobble: active.type === 'wipe' ? progress * Math.PI * 5 : 0
+      actor: this._idleActorAt(plan.idle, t),
+      working: false,
+      hands: this._settledHands(plan.work)
     };
   }
 
@@ -432,6 +756,7 @@ export class ClockScene {
     const ctx = this.ctx;
     const { width, height, dpr, layout } = this;
     const { cx, cy, radius: R } = layout;
+    const armsInFront = frame.working && frame.actor.drop < 1.30;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
@@ -439,7 +764,7 @@ export class ClockScene {
     this._drawBackdrop(ctx);
     this._drawHousing(ctx);
     this._renderBackLayer(frame);
-    this._renderArmLayer(frame);
+    if (armsInFront) this._renderArmLayer(frame);
 
     // Everything inside the circular frosted glass.
     ctx.save();
@@ -491,23 +816,23 @@ export class ClockScene {
     ctx.translate(cx, cy);
     ctx.scale(R, R);
 
-    // Fine grain in the glass.
     ctx.drawImage(this._grain, -1, -1, 2, 2);
-
     this._drawTicks(ctx);
     this._drawHands(ctx, frame);
 
-    // The working arm and tool are in front of the painted hands.
-    ctx.save();
-    ctx.globalAlpha = 0.86;
-    ctx.drawImage(
-      this._arm.canvas,
-      -OVERSCAN,
-      -OVERSCAN,
-      OVERSCAN * 2,
-      OVERSCAN * 2
-    );
-    ctx.restore();
+    // Working hands and tools are in front of the painted hands.
+    if (armsInFront) {
+      ctx.save();
+      ctx.globalAlpha = 0.86;
+      ctx.drawImage(
+        this._arm.canvas,
+        -OVERSCAN,
+        -OVERSCAN,
+        OVERSCAN * 2,
+        OVERSCAN * 2
+      );
+      ctx.restore();
+    }
 
     // Vignette and inner rim shadow on the glass.
     const edge = ctx.createRadialGradient(0, 0, 0.70, 0, 0, 1.02);
@@ -546,9 +871,6 @@ export class ClockScene {
   _drawHousing(ctx) {
     const { width, height, cx, cy, radius: R, door } = this.layout;
 
-    // The housing fills the viewport, so the dial can scale independently of
-    // the aspect ratio and the composition works on portrait phones as well as
-    // wide TVs.
     const panel = ctx.createLinearGradient(0, 0, width, height);
     panel.addColorStop(0, 'rgba(255, 255, 255, 0.055)');
     panel.addColorStop(0.3, 'rgba(255, 255, 255, 0.012)');
@@ -637,10 +959,6 @@ export class ClockScene {
     ctx.stroke();
   }
 
-  _bodyShift(target) {
-    return clamp(target.x * 0.26, -0.13, 0.13);
-  }
-
   _renderBackLayer(frame) {
     const layer = this._back;
     const ctx = layer.ctx;
@@ -710,75 +1028,92 @@ export class ClockScene {
     ctx.stroke();
     ctx.restore();
 
-    const shift = this._bodyShift(frame.target);
+    const actor = frame.actor;
+    const sit = clamp(actor.sit, 0, 1);
+
+    // A simple wooden stool for the sitting routine. It fades in as he sits
+    // and disappears again when he stands up.
+    if (sit > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = clamp(sit * 1.25, 0, 1);
+
+      ctx.fillStyle = 'rgba(40, 45, 55, 0.12)';
+      ctx.beginPath();
+      ctx.ellipse(0, 1.045, 0.25, 0.03, 0, 0, TAU);
+      ctx.fill();
+
+      strokeSegment(ctx, { x: -0.19, y: 0.72 }, { x: -0.21, y: 1.1 }, 0.03, '#6e482b');
+      strokeSegment(ctx, { x: 0.19, y: 0.72 }, { x: 0.21, y: 1.1 }, 0.03, '#6e482b');
+      strokeSegment(ctx, { x: -0.195, y: 0.9 }, { x: 0.195, y: 0.9 }, 0.024, '#5c3c26');
+      roundRectPath(ctx, -0.245, 0.668, 0.49, 0.06, 0.024);
+      ctx.fillStyle = '#8f603a';
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 232, 200, 0.22)';
+      roundRectPath(ctx, -0.22, 0.674, 0.44, 0.014, 0.007);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (actor.drop > 1.30) return;
+
+    const shift = actor.shiftX;
+    const torsoDrop = actor.drop + sit * SIT_TORSO_DROP;
     const hair = '#2b2724';
     const skin = '#c99974';
     const skinShade = '#b98562';
     const blue = '#2d58a5';
     const blueDark = '#234788';
 
-    // Legs.
-    strokeSegment(
-      ctx,
-      { x: shift - 0.065, y: 0.50 },
-      { x: shift - 0.09, y: 1.16 },
-      0.115,
-      blueDark
-    );
-    strokeSegment(
-      ctx,
-      { x: shift + 0.075, y: 0.50 },
-      { x: shift + 0.10, y: 1.16 },
-      0.115,
-      '#2a5197'
-    );
-    ctx.strokeStyle = 'rgba(12, 28, 68, 0.22)';
-    ctx.lineWidth = 0.012;
-    ctx.beginPath();
-    ctx.moveTo(shift - 0.04, 0.58);
-    ctx.lineTo(shift - 0.06, 1.08);
-    ctx.moveTo(shift + 0.05, 0.58);
-    ctx.lineTo(shift + 0.07, 1.08);
-    ctx.stroke();
+    // Legs morph from standing straight to sitting on the stool.
+    const leftHip = { x: shift - 0.067, y: 0.50 + torsoDrop };
+    const rightHip = { x: shift + 0.077, y: 0.50 + torsoDrop };
 
-    // Far arm, relaxed at the side.
-    const farShoulder = { x: shift - 0.145, y: -0.065 };
-    const farElbow = { x: shift - 0.205, y: 0.125 };
-    const farHand = { x: shift - 0.19, y: 0.315 };
-    strokeSegment(ctx, farShoulder, farElbow, 0.062, skin);
-    strokeSegment(ctx, farElbow, farHand, 0.052, skinShade);
-    ctx.fillStyle = skin;
-    ctx.beginPath();
-    ctx.arc(farHand.x, farHand.y, 0.036, 0, TAU);
-    ctx.fill();
-    strokeSegment(
-      ctx,
-      farShoulder,
-      { x: lerp(farShoulder.x, farElbow.x, 0.34), y: lerp(farShoulder.y, farElbow.y, 0.34) },
-      0.08,
-      blueDark
-    );
+    const leftStandKnee = { x: shift - 0.078, y: 0.83 + actor.drop };
+    const leftStandFoot = { x: shift - 0.09, y: 1.16 + actor.drop };
+    const leftSitKnee = { x: shift - 0.21, y: 0.74 + actor.drop };
+    const leftSitFoot = { x: shift - 0.185, y: 1.1 + actor.drop };
+
+    const rightStandKnee = { x: shift + 0.088, y: 0.83 + actor.drop };
+    const rightStandFoot = { x: shift + 0.10, y: 1.16 + actor.drop };
+    const rightSitKnee = { x: shift + 0.22, y: 0.74 + actor.drop };
+    const rightSitFoot = { x: shift + 0.195, y: 1.1 + actor.drop };
+
+    const pointLerp = (a, b) => ({
+      x: lerp(a.x, b.x, sit),
+      y: lerp(a.y, b.y, sit)
+    });
+    const leftKnee = pointLerp(leftStandKnee, leftSitKnee);
+    const leftFoot = pointLerp(leftStandFoot, leftSitFoot);
+    const rightKnee = pointLerp(rightStandKnee, rightSitKnee);
+    const rightFoot = pointLerp(rightStandFoot, rightSitFoot);
+
+    strokeSegment(ctx, leftHip, leftKnee, 0.115, blueDark);
+    strokeSegment(ctx, leftKnee, leftFoot, 0.11, blueDark);
+    strokeSegment(ctx, rightHip, rightKnee, 0.115, '#2a5197');
+    strokeSegment(ctx, rightKnee, rightFoot, 0.11, '#2a5197');
 
     // Torso in blue overalls.
     ctx.beginPath();
-    ctx.moveTo(shift - 0.145, -0.06);
-    ctx.quadraticCurveTo(shift - 0.175, 0.02, shift - 0.138, 0.20);
-    ctx.quadraticCurveTo(shift - 0.118, 0.36, shift - 0.155, 0.56);
-    ctx.lineTo(shift + 0.155, 0.56);
-    ctx.quadraticCurveTo(shift + 0.118, 0.36, shift + 0.138, 0.20);
-    ctx.quadraticCurveTo(shift + 0.175, 0.02, shift + 0.145, -0.06);
-    ctx.quadraticCurveTo(shift, -0.105, shift - 0.145, -0.06);
+    ctx.moveTo(shift - 0.145, -0.06 + torsoDrop);
+    ctx.quadraticCurveTo(shift - 0.175, 0.02 + torsoDrop, shift - 0.138, 0.20 + torsoDrop);
+    ctx.quadraticCurveTo(shift - 0.118, 0.36 + torsoDrop, shift - 0.155, 0.56 + torsoDrop);
+    ctx.lineTo(shift + 0.155, 0.56 + torsoDrop);
+    ctx.quadraticCurveTo(shift + 0.118, 0.36 + torsoDrop, shift + 0.138, 0.20 + torsoDrop);
+    ctx.quadraticCurveTo(shift + 0.175, 0.02 + torsoDrop, shift + 0.145, -0.06 + torsoDrop);
+    ctx.quadraticCurveTo(shift, -0.105 + torsoDrop, shift - 0.145, -0.06 + torsoDrop);
     ctx.closePath();
 
-    const torso = ctx.createLinearGradient(shift - 0.16, -0.08, shift + 0.16, 0.56);
+    const torso = ctx.createLinearGradient(
+      shift - 0.16, -0.08 + torsoDrop,
+      shift + 0.16, 0.56 + torsoDrop
+    );
     torso.addColorStop(0, '#3869b9');
     torso.addColorStop(0.55, blue);
     torso.addColorStop(1, blueDark);
     ctx.fillStyle = torso;
     ctx.fill();
 
-    // Bib pocket and buttons.
-    roundRectPath(ctx, shift - 0.072, 0.075, 0.144, 0.095, 0.02);
+    roundRectPath(ctx, shift - 0.072, 0.075 + torsoDrop, 0.144, 0.095, 0.02);
     ctx.fillStyle = 'rgba(10, 28, 72, 0.16)';
     ctx.fill();
     ctx.strokeStyle = 'rgba(9, 24, 63, 0.28)';
@@ -788,37 +1123,47 @@ export class ClockScene {
     ctx.fillStyle = '#d9b35b';
     for (const side of [-1, 1]) {
       ctx.beginPath();
-      ctx.arc(shift + side * 0.098, 0.058, 0.012, 0, TAU);
+      ctx.arc(shift + side * 0.098, 0.058 + torsoDrop, 0.012, 0, TAU);
       ctx.fill();
     }
 
-    // Neck and head.
+    // Neck and head, tilted toward whatever he is watching.
     ctx.fillStyle = skinShade;
-    roundRectPath(ctx, shift - 0.036, -0.175, 0.072, 0.105, 0.025);
+    roundRectPath(ctx, shift - 0.036, -0.175 + torsoDrop, 0.072, 0.105, 0.025);
     ctx.fill();
+
+    ctx.save();
+    ctx.translate(shift + 0.005, -0.238 + torsoDrop);
+    ctx.rotate(actor.headTilt);
 
     ctx.fillStyle = hair;
     ctx.beginPath();
-    ctx.ellipse(shift + 0.005, -0.275, 0.078, 0.072, 0, 0, TAU);
+    ctx.ellipse(0, -0.037, 0.078, 0.072, 0, 0, TAU);
     ctx.fill();
 
     ctx.fillStyle = skin;
     ctx.beginPath();
-    ctx.ellipse(shift + 0.005, -0.238, 0.066, 0.08, 0, 0, TAU);
+    ctx.ellipse(0, 0, 0.066, 0.08, 0, 0, TAU);
     ctx.fill();
 
     ctx.fillStyle = '#d3a57f';
     for (const side of [-1, 1]) {
       ctx.beginPath();
-      ctx.ellipse(shift + 0.005 + side * 0.067, -0.235, 0.012, 0.022, 0, 0, TAU);
+      ctx.ellipse(side * 0.067, 0.003, 0.012, 0.022, 0, 0, TAU);
       ctx.fill();
     }
 
-    // Hairline over the forehead.
     ctx.fillStyle = hair;
     ctx.beginPath();
-    ctx.ellipse(shift + 0.005, -0.294, 0.069, 0.038, 0, 0, TAU);
+    ctx.ellipse(0, -0.056, 0.069, 0.038, 0, 0, TAU);
     ctx.fill();
+    ctx.restore();
+
+    // While he is working, the arms are drawn on the arm layer in front of
+    // the glass. During idle routines they sit behind the glass with the body.
+    if (!frame.working) {
+      this._drawActorArms(ctx, actor, torsoDrop);
+    }
   }
 
   _renderArmLayer(frame) {
@@ -832,9 +1177,33 @@ export class ClockScene {
       LAYER_SIZE / 2, LAYER_SIZE / 2
     );
 
-    const target = frame.target;
-    const shift = this._bodyShift(target);
-    const shoulder = { x: shift + 0.145, y: -0.065 };
+    const actor = frame.actor;
+    const torsoDrop = actor.drop + clamp(actor.sit, 0, 1) * SIT_TORSO_DROP;
+    this._drawActorArms(ctx, actor, torsoDrop);
+  }
+
+  _drawActorArms(ctx, actor, torsoDrop) {
+    this._drawArm(
+      ctx,
+      { x: actor.shiftX - 0.145, y: -0.065 + torsoDrop },
+      actor.left,
+      -POLE_X,
+      'cloth',
+      actor.leftTool,
+      actor.wobbleL
+    );
+    this._drawArm(
+      ctx,
+      { x: actor.shiftX + 0.145, y: -0.065 + torsoDrop },
+      actor.right,
+      POLE_X,
+      'brush',
+      actor.rightTool,
+      actor.wobbleR
+    );
+  }
+
+  _drawArm(ctx, shoulder, target, poleX, tool, toolAlpha, wobble) {
     const l1 = 0.33;
     const l2 = 0.36;
     const dx = target.x - shoulder.x;
@@ -853,7 +1222,7 @@ export class ClockScene {
       1
     );
     const bend = Math.acos(cosBend);
-    const score = (angle) => Math.cos(angle) * POLE_X + Math.sin(angle) * POLE_Y;
+    const score = (angle) => Math.cos(angle) * poleX + Math.sin(angle) * POLE_Y;
     const elbowAngle = score(baseAngle - bend) >= score(baseAngle + bend)
       ? baseAngle - bend
       : baseAngle + bend;
@@ -863,7 +1232,6 @@ export class ClockScene {
     };
 
     const forearmAngle = Math.atan2(elbow.y - wrist.y, elbow.x - wrist.x);
-    const tool = frame.tool;
     const gripOffset = tool === 'brush' ? 0.048 : 0.018;
     const grip = {
       x: wrist.x + Math.cos(forearmAngle) * gripOffset,
@@ -873,9 +1241,8 @@ export class ClockScene {
     const armSkin = '#bd977b';
     const armShade = '#b0856c';
     const sleeve = '#3a5f9d';
-    const cloth = '#d3b34a';
+    const clothColor = '#d3b34a';
 
-    // Arm: rolled blue sleeve, bare forearm and hand.
     strokeSegment(ctx, shoulder, elbow, 0.06, armSkin);
     strokeSegment(ctx, elbow, wrist, 0.05, armShade);
     strokeSegment(
@@ -886,18 +1253,19 @@ export class ClockScene {
       sleeve
     );
 
-    if (tool === 'brush') {
+    const alpha = clamp(toolAlpha, 0, 1);
+
+    if (tool === 'brush' && alpha > 0.01) {
       ctx.save();
+      ctx.globalAlpha *= alpha;
       ctx.translate(wrist.x, wrist.y);
       ctx.rotate(forearmAngle + 0.8);
 
-      // Bristles touch the glass where the new stroke begins.
       ctx.fillStyle = '#1a1b1c';
       ctx.beginPath();
       ctx.ellipse(-0.01, 0, 0.036, 0.024, 0, 0, TAU);
       ctx.fill();
 
-      // Ferrule and wooden handle.
       ctx.strokeStyle = '#a89476';
       ctx.lineWidth = 0.021;
       ctx.lineCap = 'butt';
@@ -916,12 +1284,13 @@ export class ClockScene {
       ctx.restore();
     }
 
-    if (tool === 'cloth') {
+    if (tool === 'cloth' && alpha > 0.01) {
       ctx.save();
+      ctx.globalAlpha *= alpha;
       ctx.translate(wrist.x, wrist.y);
-      ctx.rotate(0.55 + Math.sin(frame.wobble) * 0.22);
+      ctx.rotate(0.55 + Math.sin(wobble) * 0.22);
       roundRectPath(ctx, -0.07, -0.048, 0.14, 0.096, 0.02);
-      ctx.fillStyle = cloth;
+      ctx.fillStyle = clothColor;
       ctx.fill();
       ctx.strokeStyle = 'rgba(88, 68, 18, 0.3)';
       ctx.lineWidth = 0.008;
@@ -959,24 +1328,8 @@ export class ClockScene {
 
   _drawHands(ctx, frame) {
     for (const hand of frame.hands) {
-      const length = hand.len - hand.from;
-      if (length < 0.008) continue;
-
-      ctx.save();
-      ctx.rotate(hand.angle);
-      ctx.strokeStyle = '#0b0c0d';
-      ctx.lineWidth = hand.width;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(0, -Math.max(HUB_RADIUS, hand.from));
-      ctx.lineTo(0, -hand.len);
-      ctx.stroke();
-      ctx.restore();
+      this.painter.drawHand(ctx, hand);
     }
-
-    ctx.fillStyle = '#0b0c0d';
-    ctx.beginPath();
-    ctx.arc(0, 0, HUB_RADIUS, 0, TAU);
-    ctx.fill();
+    this.painter.drawHub(ctx);
   }
 }

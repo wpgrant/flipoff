@@ -42,7 +42,8 @@ export function getClockTime(date = new Date(), timeZone = '') {
     return {
       hour: date.getHours(),
       minute: date.getMinutes(),
-      second: date.getSeconds() + date.getMilliseconds() / 1000
+      second: date.getSeconds() + date.getMilliseconds() / 1000,
+      dayKey: date.getFullYear() * 372 + (date.getMonth() + 1) * 31 + date.getDate()
     };
   }
 
@@ -54,7 +55,8 @@ export function getClockTime(date = new Date(), timeZone = '') {
   return {
     hour: parts.hour % 24,
     minute: parts.minute,
-    second: parts.second + date.getMilliseconds() / 1000
+    second: parts.second + date.getMilliseconds() / 1000,
+    dayKey: parts.year * 372 + parts.month * 31 + parts.day
   };
 }
 

@@ -202,15 +202,21 @@ The chosen view and number visibility are remembered in `localStorage`. Set
 
 An original animated homage to Maarten Baas's Schiphol clock: a painter in blue
 overalls works behind frosted glass. Every minute he wipes the old minute hand
-away with a yellow cloth and paints the new one with a brush; on the hour he
-also replaces the hour hand. The painted hands always follow the current time,
-with the hour hand redrawn at each hour like the installation.
+away with a cloth in one hand and paints the new one with a brush in the other;
+on the hour he also replaces the hour hand. The strokes are hand-painted rather
+than ruled, with uneven edges, varying pressure, dry-brush gaps and wipe smears.
+
+After each drawing he takes a break before the next minute: he might step aside
+and stare at the clock, sit down on a stool and stand up again later, duck down
+out of sight and return, or stop for a stretch. The painted hands always follow
+the current time, with the hour hand redrawn at each hour like the installation.
 
 The mode is entirely procedural Canvas artwork — no video or external assets.
 It uses local time by default; set `realTime.timeZone` in `runtime/config.js` to
-show another zone, or deep-link with `?mode=realtime`. The painter's animation
-respects `prefers-reduced-motion` (the hands still update every minute). There
-are no mode-specific shortcuts; `K` lists the global shortcuts.
+show another zone, or deep-link with `?mode=realtime`. The animation respects
+`prefers-reduced-motion` (the hands still update every minute, but the painter
+stays in his ready pose). There are no mode-specific shortcuts; `K` lists the
+global shortcuts.
 
 ## Home Assistant Integration
 
@@ -371,7 +377,8 @@ flipoff/
         weightData.js          — Home Assistant statistics/history and demo data
       realtime/
         RealTimeMode.js        — Live clock timer, mode lifecycle and time zone
-        ClockScene.js          — Canvas frosted-glass scene and painter animation
+        ClockScene.js          — Canvas frosted-glass scene and performer routines
+        paintedHands.js        — Hand-painted stroke geometry, wiping and smears
         clockTime.js           — Local/zoned time helpers
   scripts/
     build-word-list.py         — Generates words.js from words_dictionary.json
