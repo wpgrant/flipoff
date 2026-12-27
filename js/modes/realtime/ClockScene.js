@@ -23,7 +23,9 @@ const IDLE_MOVES = [
 ];
 const MIN_BEATS_PER_MINUTE = 1;
 const MAX_BEATS_PER_MINUTE = 4;
-const READY_BEFORE_BOUNDARY = 4.4;
+const IDLE_END_BUFFER = 1.3;
+const MIN_IDLE_GAP = 0.45;
+const MIN_TAIL_GAP = 0.8;
 
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
@@ -410,11 +412,15 @@ export class ClockScene {
     };
   }
 
-  _starePose(side) {
+  _boundedX(x) {
+    return clamp(x, -0.25, 0.25);
+  }
+
+  _starePose(anchorX, side) {
     const pose = this._readyPose();
-    const shiftX = side * 0.11;
+    const shiftX = this._boundedX(anchorX + side * 0.02);
     pose.shiftX = shiftX;
-    pose.headTilt = -side * 0.18;
+    pose.headTilt = -(Math.sign(shiftX) || side) * 0.18;
     pose.left = { x: shiftX - 0.165, y: 0.235 };
     pose.right = { x: shiftX + 0.165, y: 0.235 };
     pose.leftTool = 0;
@@ -422,22 +428,24 @@ export class ClockScene {
     return pose;
   }
 
-  _sitPose() {
+  _sitPose(anchorX) {
     const pose = this._readyPose();
+    const shiftX = this._boundedX(anchorX);
+    pose.shiftX = shiftX;
     pose.sit = 1;
     pose.stool = 1;
     pose.headTilt = 0.04;
-    pose.left = { x: -0.16, y: 0.70 };
-    pose.right = { x: 0.16, y: 0.70 };
+    pose.left = { x: shiftX - 0.16, y: 0.70 };
+    pose.right = { x: shiftX + 0.16, y: 0.70 };
     pose.leftTool = 0;
     pose.rightTool = 0;
     return pose;
   }
 
-  _hidePose(side) {
+  _hidePose(anchorX) {
     const pose = this._readyPose();
     const drop = 1.38;
-    const shiftX = side * 0.06;
+    const shiftX = this._boundedX(anchorX);
     pose.shiftX = shiftX;
     pose.drop = drop;
     pose.left = { x: shiftX - 0.185, y: 0.56 + drop };
@@ -447,9 +455,9 @@ export class ClockScene {
     return pose;
   }
 
-  _stretchPose(side) {
+  _stretchPose(anchorX) {
     const pose = this._readyPose();
-    const shiftX = side * 0.045;
+    const shiftX = this._boundedX(anchorX);
     pose.shiftX = shiftX;
     pose.drop = -0.04;
     pose.headTilt = 0.03;
@@ -460,9 +468,9 @@ export class ClockScene {
     return pose;
   }
 
-  _scratchPose(side) {
+  _scratchPose(anchorX, side) {
     const pose = this._readyPose();
-    const shiftX = side * 0.05;
+    const shiftX = this._boundedX(anchorX);
     pose.shiftX = shiftX;
     pose.leanX = side * 0.02;
     pose.headTilt = -side * 0.05;
@@ -483,9 +491,9 @@ export class ClockScene {
     return pose;
   }
 
-  _yawnPose(side) {
+  _yawnPose(anchorX, side) {
     const pose = this._readyPose();
-    const shiftX = side * 0.04;
+    const shiftX = this._boundedX(anchorX);
     pose.shiftX = shiftX;
     pose.drop = -0.015;
     pose.headTilt = side * 0.07;
@@ -496,9 +504,9 @@ export class ClockScene {
     return pose;
   }
 
-  _wavePose(side) {
+  _wavePose(anchorX, side) {
     const pose = this._readyPose();
-    const shiftX = side * 0.06;
+    const shiftX = this._boundedX(anchorX);
     pose.shiftX = shiftX;
     pose.headTilt = -side * 0.04;
     pose.left = { x: shiftX - 0.18, y: 0.56 };
@@ -508,19 +516,21 @@ export class ClockScene {
     return pose;
   }
 
-  _shrugPose() {
+  _shrugPose(anchorX) {
     const pose = this._readyPose();
+    const shiftX = this._boundedX(anchorX);
+    pose.shiftX = shiftX;
     pose.drop = -0.02;
-    pose.left = { x: -0.34, y: 0.12 };
-    pose.right = { x: 0.34, y: 0.12 };
+    pose.left = { x: shiftX - 0.34, y: 0.12 };
+    pose.right = { x: shiftX + 0.34, y: 0.12 };
     pose.leftTool = 0;
     pose.rightTool = 0;
     return pose;
   }
 
-  _dustPose(side) {
+  _dustPose(anchorX, side) {
     const pose = this._readyPose();
-    const shiftX = side * 0.03;
+    const shiftX = this._boundedX(anchorX);
     pose.shiftX = shiftX;
     pose.headTilt = 0.10;
     pose.drop = 0.005;
@@ -531,15 +541,39 @@ export class ClockScene {
     return pose;
   }
 
-  _watchPose(side) {
+  _watchPose(anchorX, side) {
     const pose = this._readyPose();
-    const shiftX = side * 0.03;
+    const shiftX = this._boundedX(anchorX);
     pose.shiftX = shiftX;
     pose.headTilt = side * 0.10;
     pose.left = { x: shiftX - 0.055, y: 0.0 };
     pose.right = { x: shiftX + 0.055, y: 0.07 };
     pose.leftTool = 0;
     pose.rightTool = 0;
+    return pose;
+  }
+
+  _restPose(x, rng) {
+    const pose = this._readyPose();
+    const shiftX = this._boundedX(x);
+    pose.shiftX = shiftX;
+    pose.leftTool = 0;
+    pose.rightTool = 0;
+    pose.left = { x: shiftX - 0.18, y: 0.56 };
+    pose.right = { x: shiftX + 0.18, y: 0.56 };
+
+    const style = rng();
+    if (style < 0.32) {
+      pose.left = { x: shiftX - 0.165, y: 0.235 };
+      pose.right = { x: shiftX + 0.165, y: 0.235 };
+      pose.headTilt = -(Math.sign(shiftX) || 1) * (0.05 + rng() * 0.08);
+    } else if (style < 0.52) {
+      pose.left = { x: shiftX - 0.165, y: 0.235 };
+      pose.headTilt = (rng() - 0.5) * 0.14;
+    } else {
+      pose.headTilt = (rng() - 0.5) * 0.14;
+      pose.leanX = (rng() - 0.5) * 0.05;
+    }
     return pose;
   }
 
@@ -553,29 +587,91 @@ export class ClockScene {
     const seed = hashString(
       `${clockTime.dayKey ?? 0}:${clockTime.hour}:${clockTime.minute}`
     );
-    const rng = createRng(seed);
+    const metaRng = createRng(hashString(`${seed}:schedule`));
     const count = MIN_BEATS_PER_MINUTE
-      + Math.floor(rng() * (MAX_BEATS_PER_MINUTE - MIN_BEATS_PER_MINUTE + 1));
-    const order = shuffle(IDLE_MOVES, rng).slice(0, count);
-    const beats = [];
-    let state = {
-      segments: [],
-      cursor: workDuration + 0.35,
-      current: this._readyPose()
-    };
+      + Math.floor(metaRng() * (MAX_BEATS_PER_MINUTE - MIN_BEATS_PER_MINUTE + 1));
+    const order = shuffle(IDLE_MOVES, metaRng).slice(0, count);
 
-    for (const type of order) {
-      const builder = this._makeBeatBuilder(state.segments, state.cursor, state.current);
-      this._buildBeat(builder, type, rng);
-      state = {
+    // Build each routine relative to time 0, carrying his ending pose into the
+    // next routine. Only the final routine returns to the ready pose.
+    const drafts = [];
+    const beats = [];
+    let currentPose = this._readyPose();
+
+    for (let i = 0; i < count; i++) {
+      const type = order[i];
+      const isLast = i === count - 1;
+      const beatRng = createRng(hashString(`${seed}:beat:${i}:${type}`));
+      const anchorX = this._boundedX(currentPose.shiftX);
+      let exitPose;
+      if (isLast) {
+        exitPose = this._readyPose();
+      } else {
+        const restX = this._boundedX(anchorX + (beatRng() - 0.5) * 0.26);
+        exitPose = this._restPose(restX, beatRng);
+      }
+
+      const builder = this._makeBeatBuilder([], 0, currentPose);
+      this._buildBeat(builder, type, beatRng, { anchorX, exitPose });
+      drafts.push({
+        type,
         segments: builder.segments,
-        cursor: builder.cursor,
-        current: builder.current
-      };
+        duration: builder.cursor
+      });
       beats.push(type);
+      currentPose = exitPose;
     }
 
-    return { segments: state.segments, beats };
+    // Spread the routines across the rest of the minute. Natural durations are
+    // on the slow side; if four long routines would overrun the minute they are
+    // uniformly sped up just enough. Remaining time becomes pauses before and
+    // between routines, including pauses at whatever spot the last one left.
+    const idleStart = workDuration + 0.35;
+    const idleEnd = 60 - IDLE_END_BUFFER;
+    const window = idleEnd - idleStart;
+    const totalNatural = drafts.reduce((sum, draft) => sum + draft.duration, 0);
+    const minGaps = MIN_IDLE_GAP * count + MIN_TAIL_GAP;
+    let tempo = 1;
+    if (totalNatural + minGaps > window) {
+      tempo = Math.max(0.5, (window - minGaps) / totalNatural);
+    }
+    const totalDuration = totalNatural * tempo;
+    const slack = Math.max(0, window - totalDuration - minGaps);
+
+    const tailExtra = slack * (0.15 + metaRng() * 0.3);
+    const remainingExtra = slack - tailExtra;
+    const weights = Array.from({ length: count }, () => 0.4 + metaRng() * 1.0);
+    const weightSum = weights.reduce((sum, value) => sum + value, 0);
+    const gaps = weights.map((weight) => (
+      MIN_IDLE_GAP + remainingExtra * (weight / weightSum)
+    ));
+    gaps.push(MIN_TAIL_GAP + tailExtra);
+
+    const segments = [];
+    let cursor = idleStart + gaps[0];
+    for (let i = 0; i < drafts.length; i++) {
+      segments.push(...this._placeSegments(drafts[i].segments, cursor, tempo));
+      cursor += drafts[i].duration * tempo;
+      if (i < drafts.length - 1) cursor += gaps[i + 1];
+    }
+
+    return {
+      segments,
+      beats,
+      gaps,
+      tempo,
+      idleStart,
+      idleEnd
+    };
+  }
+
+  _placeSegments(segments, startTime, tempo) {
+    return segments.map((segment) => ({
+      ...segment,
+      start: startTime + segment.start * tempo,
+      end: startTime + segment.end * tempo,
+      sample: (t) => segment.sample((t - startTime) / tempo)
+    }));
   }
 
   _makeBeatBuilder(segments, cursor, startPose) {
@@ -644,79 +740,71 @@ export class ClockScene {
     return api;
   }
 
-  _buildBeat(builder, type, rng) {
-    builder.hold(0.2 + rng() * 0.25);
+  _buildBeat(builder, type, rng, { anchorX = 0, exitPose = null } = {}) {
+    const leave = exitPose || this._readyPose();
 
     if (type === 'sit') {
-      const side = rng() > 0.5 ? 1 : -1;
-      const enter = 1.35 + rng() * 0.2;
-      const hold = 3.0 + rng() * 1.4;
-      const exit = 1.35 + rng() * 0.2;
-      const target = this._sitPose();
-      target.shiftX = side * 0.015;
-      builder.move(enter, target, 'sit');
+      const enter = 1.6 + rng() * 0.4;
+      const hold = 4.5 + rng() * 3.0;
+      const exit = 1.6 + rng() * 0.4;
+      builder.move(enter, this._sitPose(anchorX), 'sit');
       builder.hold(hold);
-      builder.move(exit, this._readyPose(), 'sit');
+      builder.move(exit, leave, 'sit');
       return;
     }
 
     if (type === 'hide') {
-      const side = rng() > 0.5 ? 1 : -1;
-      const enter = 0.95 + rng() * 0.15;
-      const hold = 3.0 + rng() * 1.5;
-      const exit = 0.95 + rng() * 0.15;
-      builder.move(enter, this._hidePose(side), 'hide');
+      const enter = 1.1 + rng() * 0.3;
+      const hold = 4.0 + rng() * 3.0;
+      const exit = 1.1 + rng() * 0.3;
+      builder.move(enter, this._hidePose(anchorX), 'hide');
       builder.hold(hold);
-      builder.move(exit, this._readyPose(), 'hide');
+      builder.move(exit, leave, 'hide');
       return;
     }
 
     if (type === 'stretch') {
-      const side = rng() > 0.5 ? 1 : -1;
-      const enter = 1.0 + rng() * 0.15;
-      const hold = 1.3 + rng() * 0.6;
-      const exit = 0.95 + rng() * 0.15;
-      builder.move(enter, this._stretchPose(side), 'stretch');
+      const enter = 1.2 + rng() * 0.35;
+      const hold = 2.2 + rng() * 1.3;
+      const exit = 1.1 + rng() * 0.3;
+      builder.move(enter, this._stretchPose(anchorX), 'stretch');
       builder.hold(hold);
-      builder.move(exit, this._readyPose(), 'stretch');
+      builder.move(exit, leave, 'stretch');
       return;
     }
 
     if (type === 'scratch') {
       const side = rng() > 0.5 ? 1 : -1;
-      const pose = this._scratchPose(side);
-      const enter = 0.8 + rng() * 0.15;
-      const duration = 2.0 + rng() * 0.6;
-      const exit = 0.85 + rng() * 0.1;
-      builder.move(enter, pose, 'scratch');
+      const pose = this._scratchPose(anchorX, side);
+      builder.move(1.0 + rng() * 0.25, pose, 'scratch');
       builder.action(
-        duration,
+        2.8 + rng() * 1.2,
         'scratch',
         (t, start, end) => this._scratchSample(t, start, end, pose),
         pose
       );
-      builder.hold(0.2 + rng() * 0.15);
-      builder.move(exit, this._readyPose(), 'scratch');
+      builder.hold(0.3 + rng() * 0.25);
+      builder.move(1.0 + rng() * 0.25, leave, 'scratch');
       return;
     }
 
     if (type === 'pace') {
-      this._beatPace(builder, rng);
+      this._beatPace(builder, rng, anchorX, leave);
       return;
     }
 
     if (type === 'trip') {
-      this._beatTrip(builder, rng);
+      this._beatTrip(builder, rng, anchorX, leave);
       return;
     }
 
     const side = rng() > 0.5 ? 1 : -1;
 
     if (type === 'yawn') {
-      const pose = this._yawnPose(side);
-      builder.move(0.85 + rng() * 0.15, pose, 'yawn');
+      const pose = this._yawnPose(anchorX, side);
+      builder.move(1.0 + rng() * 0.3, pose, 'yawn');
       builder.action(
-        1.6 + rng() * 0.5,
+        2.2 + rng() * 1.0,
         'yawn',
         (t, start, end) => this._fidgetSample(t, start, end, pose, (p, elapsed, env, base) => {
           const omega = Math.PI * 2 * 1.2;
@@ -727,16 +815,16 @@ export class ClockScene {
         }),
         pose
       );
-      builder.hold(0.2 + rng() * 0.1);
-      builder.move(0.85 + rng() * 0.1, this._readyPose(), 'yawn');
+      builder.hold(0.3 + rng() * 0.2);
+      builder.move(1.0 + rng() * 0.3, leave, 'yawn');
       return;
     }
 
     if (type === 'wave') {
-      const pose = this._wavePose(side);
-      builder.move(0.8 + rng() * 0.15, pose, 'wave');
+      const pose = this._wavePose(anchorX, side);
+      builder.move(1.0 + rng() * 0.2, pose, 'wave');
       builder.action(
-        1.7 + rng() * 0.5,
+        2.2 + rng() * 1.0,
         'wave',
         (t, start, end) => this._fidgetSample(t, start, end, pose, (p, elapsed, env, base) => {
           const omega = Math.PI * 2 * 1.9;
@@ -746,16 +834,16 @@ export class ClockScene {
         }),
         pose
       );
-      builder.hold(0.2 + rng() * 0.1);
-      builder.move(0.85 + rng() * 0.1, this._readyPose(), 'wave');
+      builder.hold(0.3 + rng() * 0.2);
+      builder.move(0.95 + rng() * 0.25, leave, 'wave');
       return;
     }
 
     if (type === 'shrug') {
-      const pose = this._shrugPose();
-      builder.move(0.85 + rng() * 0.1, pose, 'shrug');
+      const pose = this._shrugPose(anchorX);
+      builder.move(1.0 + rng() * 0.2, pose, 'shrug');
       builder.action(
-        1.2 + rng() * 0.4,
+        1.6 + rng() * 0.8,
         'shrug',
         (t, start, end) => this._fidgetSample(t, start, end, pose, (p, elapsed, env, base) => {
           const omega = Math.PI * 2 * 1.5;
@@ -769,16 +857,16 @@ export class ClockScene {
         }),
         pose
       );
-      builder.hold(0.15 + rng() * 0.1);
-      builder.move(0.8 + rng() * 0.1, this._readyPose(), 'shrug');
+      builder.hold(0.25 + rng() * 0.2);
+      builder.move(0.95 + rng() * 0.2, leave, 'shrug');
       return;
     }
 
     if (type === 'dust') {
-      const pose = this._dustPose(side);
-      builder.move(0.85 + rng() * 0.1, pose, 'dust');
+      const pose = this._dustPose(anchorX, side);
+      builder.move(1.0 + rng() * 0.2, pose, 'dust');
       builder.action(
-        1.7 + rng() * 0.5,
+        2.2 + rng() * 1.0,
         'dust',
         (t, start, end) => this._fidgetSample(t, start, end, pose, (p, elapsed, env, base) => {
           const omega = Math.PI * 2 * 2.3;
@@ -790,16 +878,16 @@ export class ClockScene {
         }),
         pose
       );
-      builder.hold(0.2 + rng() * 0.1);
-      builder.move(0.85 + rng() * 0.1, this._readyPose(), 'dust');
+      builder.hold(0.3 + rng() * 0.2);
+      builder.move(0.95 + rng() * 0.25, leave, 'dust');
       return;
     }
 
     if (type === 'watch') {
-      const pose = this._watchPose(side);
-      builder.move(0.8 + rng() * 0.15, pose, 'watch');
+      const pose = this._watchPose(anchorX, side);
+      builder.move(1.0 + rng() * 0.2, pose, 'watch');
       builder.action(
-        1.6 + rng() * 0.5,
+        2.2 + rng() * 0.9,
         'watch',
         (t, start, end) => this._fidgetSample(t, start, end, pose, (p, elapsed, env, base) => {
           const omega = Math.PI * 2 * 2.1;
@@ -810,18 +898,18 @@ export class ClockScene {
         }),
         pose
       );
-      builder.hold(0.2 + rng() * 0.1);
-      builder.move(0.8 + rng() * 0.1, this._readyPose(), 'watch');
+      builder.hold(0.3 + rng() * 0.2);
+      builder.move(0.95 + rng() * 0.2, leave, 'watch');
       return;
     }
 
-    // Stare: step to one side with his hands on his hips and watch the clock.
-    const enter = 1.1 + rng() * 0.2;
-    const hold = 3.0 + rng() * 1.5;
-    const exit = 0.95 + rng() * 0.15;
-    builder.move(enter, this._starePose(side), 'stare');
+    // Stare: pause, hands on his hips, and watch the clock from wherever he is.
+    const enter = 1.3 + rng() * 0.35;
+    const hold = 4.5 + rng() * 3.0;
+    const exit = 1.2 + rng() * 0.3;
+    builder.move(enter, this._starePose(anchorX, side), 'stare');
     builder.hold(hold);
-    builder.move(exit, this._readyPose(), 'stare');
+    builder.move(exit, leave, 'stare');
   }
 
   _fidgetSample(t, start, end, basePose, edit) {
@@ -880,82 +968,95 @@ export class ClockScene {
     return pose;
   }
 
-  _beatPace(builder, rng) {
+  _beatPace(builder, rng, anchorX, exitPose) {
     const side = rng() > 0.5 ? 1 : -1;
-    const laps = 1 + (rng() > 0.45 ? 1 : 0);
-    const halfPass = 0.72 + rng() * 0.1;
-    const fullPass = 1.35 + rng() * 0.15;
+    const laps = 1 + (rng() > 0.5 ? 1 : 0);
+    const halfPass = 0.85 + rng() * 0.2;
+    const fullPass = 1.7 + rng() * 0.35;
+    const pause = 0.22 + rng() * 0.14;
+    const startX = this._boundedX(anchorX);
+    const exitX = this._boundedX(exitPose.shiftX ?? 0);
+    const extreme = 0.27;
 
-    builder.move(0.5, this._walkPose(0), 'pace');
-    let x = 0;
-    let target = side * 0.27;
+    builder.move(0.6 + rng() * 0.12, this._walkPose(startX), 'pace');
+    let x = startX;
+    let target = side * extreme;
+    if (Math.abs(target - startX) < 0.14) target = -side * extreme;
     this._addPaceSegment(builder, x, target, 1, halfPass);
-    builder.hold(0.12 + rng() * 0.06);
+    builder.hold(pause);
     x = target;
 
     for (let lap = 0; lap < laps; lap++) {
       target = -x;
       this._addPaceSegment(builder, x, target, 2, fullPass);
-      builder.hold(0.12 + rng() * 0.06);
+      builder.hold(pause);
       x = target;
     }
 
-    this._addPaceSegment(builder, x, 0, 1, halfPass);
-    builder.hold(0.1);
-    builder.move(0.6, this._readyPose(), 'pace');
+    // Walk to wherever the routine should leave him: centre for the final
+    // routine, or a random resting spot between routines.
+    if (Math.abs(exitX - x) > 0.06) {
+      const cycles = Math.abs(exitX - x) > 0.28 ? 2 : 1;
+      const distanceFactor = 0.65 + Math.min(1, Math.abs(exitX - x) / 0.54) * 0.35;
+      const duration = halfPass * distanceFactor + (cycles - 1) * fullPass * distanceFactor;
+      this._addPaceSegment(builder, x, exitX, cycles, duration);
+      builder.hold(0.1);
+    }
+    builder.move(0.75 + rng() * 0.2, exitPose, 'pace');
   }
 
-  _beatTrip(builder, rng) {
+  _beatTrip(builder, rng, anchorX, exitPose) {
     const side = rng() > 0.5 ? 1 : -1;
-    builder.move(0.55, this._walkPose(side * 0.12), 'trip');
+    const baseX = clamp(anchorX, -0.13, 0.13);
+    builder.move(0.6 + rng() * 0.15, this._walkPose(this._boundedX(baseX + side * 0.03)), 'trip');
 
     const flail = this._readyPose();
-    flail.shiftX = side * 0.25;
+    flail.shiftX = baseX + side * 0.13;
     flail.leanX = side * 0.10;
     flail.sit = 0.10;
     flail.drop = -0.015;
     flail.headTilt = side * 0.20;
-    flail.left = { x: side * 0.25 - 0.29, y: 0.16 };
-    flail.right = { x: side * 0.25 + 0.30, y: 0.02 };
+    flail.left = { x: flail.shiftX - 0.29, y: 0.16 };
+    flail.right = { x: flail.shiftX + 0.30, y: 0.02 };
     flail.leftTool = 0;
     flail.rightTool = 0;
-    builder.move(0.28, flail, 'trip', easeInCubic);
+    builder.move(0.3 + rng() * 0.08, flail, 'trip', easeInCubic);
 
     const down = this._readyPose();
-    down.shiftX = side * 0.30;
+    down.shiftX = baseX + side * 0.18;
     down.leanX = side * 0.14;
     down.sit = 0.72;
     down.drop = 0.05;
     down.headTilt = side * 0.10;
-    down.left = { x: side * 0.30 - 0.25, y: 0.64 };
-    down.right = { x: side * 0.30 + 0.26, y: 0.63 };
+    down.left = { x: down.shiftX - 0.25, y: 0.64 };
+    down.right = { x: down.shiftX + 0.26, y: 0.63 };
     down.leftTool = 0;
     down.rightTool = 0;
-    builder.move(0.32, down, 'trip', easeOutCubic);
-    builder.hold(0.55 + rng() * 0.2);
+    builder.move(0.36 + rng() * 0.08, down, 'trip', easeOutCubic);
+    builder.hold(0.75 + rng() * 0.35);
 
     const kneel = this._readyPose();
-    kneel.shiftX = side * 0.22;
+    kneel.shiftX = baseX + side * 0.12;
     kneel.leanX = side * 0.06;
     kneel.sit = 0.42;
     kneel.drop = 0.03;
     kneel.headTilt = -side * 0.04;
-    kneel.left = { x: side * 0.22 - 0.20, y: 0.62 };
-    kneel.right = { x: side * 0.22 + 0.20, y: 0.62 };
+    kneel.left = { x: kneel.shiftX - 0.20, y: 0.62 };
+    kneel.right = { x: kneel.shiftX + 0.20, y: 0.62 };
     kneel.leftTool = 0;
     kneel.rightTool = 0;
-    builder.move(0.5, kneel, 'trip');
+    builder.move(0.6 + rng() * 0.15, kneel, 'trip');
 
     const recover = this._readyPose();
-    recover.shiftX = side * 0.15;
+    recover.shiftX = baseX + side * 0.06;
     recover.headTilt = -side * 0.13;
-    recover.left = { x: side * 0.15 - 0.185, y: 0.56 };
-    recover.right = { x: side * 0.15 + 0.185, y: 0.56 };
+    recover.left = { x: recover.shiftX - 0.185, y: 0.56 };
+    recover.right = { x: recover.shiftX + 0.185, y: 0.56 };
     recover.leftTool = 0;
     recover.rightTool = 0;
-    builder.move(0.6, recover, 'trip');
-    builder.hold(0.3);
-    builder.move(0.75, this._readyPose(), 'trip');
+    builder.move(0.7 + rng() * 0.15, recover, 'trip');
+    builder.hold(0.45 + rng() * 0.25);
+    builder.move(0.85 + rng() * 0.2, exitPose, 'trip');
   }
 
   _idleActorAt(idle, t) {
@@ -1567,6 +1668,7 @@ export class ClockScene {
     if (stoolAmount > 0.01) {
       ctx.save();
       ctx.globalAlpha = clamp(stoolAmount * 1.25, 0, 1);
+      ctx.translate(shift, 0);
 
       ctx.fillStyle = 'rgba(40, 45, 55, 0.12)';
       ctx.beginPath();

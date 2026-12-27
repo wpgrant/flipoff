@@ -209,13 +209,15 @@ edges, varying pressure, dry-brush gaps, wipe smears and stray bristles. Once
 painted it stays however it landed.
 
 After each drawing he takes a break before the next minute, doing a random one
-to four short routines in a shuffled daily order: stepping aside and staring at
-the clock, sitting on a stool and standing up again, ducking out of sight and
-returning, stretching, pacing back and forth, scratching his head, tripping and
-recovering, yawning, waving, shrugging, dusting himself off, or checking his
-wrist. Each routine ends with him back in his ready pose before the next hand
-change. The painted hands always follow the current time, with the hour hand
-redrawn at each hour like the installation.
+to four slower routines in a shuffled daily order, spaced out across the minute
+with pauses between them: stepping aside and staring at the clock, sitting on a
+stool and standing up again, ducking out of sight and returning, stretching,
+pacing back and forth, scratching his head, tripping and recovering, yawning,
+waving, shrugging, dusting himself off, or checking his wrist. Between routines
+he simply stops wherever he is—often off to one side and with a hand on his
+hip. Only the final routine returns him to the ready spot for the next painting.
+The painted hands always follow the current time, with the hour hand redrawn at
+each hour like the installation.
 
 The mode is entirely procedural Canvas artwork — no video or external assets.
 It uses local time by default; set `realTime.timeZone` in `runtime/config.js` to
