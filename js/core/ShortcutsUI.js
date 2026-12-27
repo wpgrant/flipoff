@@ -6,8 +6,8 @@ function el(tag, className) {
 
 /**
  * Bottom-left controls:
- *   K    — keyboard shortcut list for the active mode
- *   Mode — mode picker
+ *   K — keyboard shortcut and realtime settings list for the active mode
+ *   M — open the display settings page
  *
  * Shortcut rows are buttons, so they can be clicked/tapped as well as read.
  */
@@ -16,7 +16,7 @@ export class ShortcutsUI {
     this.mode = null;
     this.modes = [];
     this.getGlobalShortcuts = () => [];
-    this.onModeSelect = null;
+    this.onOpenSettings = null;
 
     this._build();
 
@@ -38,7 +38,6 @@ export class ShortcutsUI {
     this.modes = modes;
     this._updateModeButton();
     this._renderShortcuts();
-    this._renderModes();
   }
 
   toggleShortcuts() {
@@ -58,21 +57,18 @@ export class ShortcutsUI {
     return this.shortcutsPanel.classList.contains('visible');
   }
 
-  toggleModes() {
-    const isOpen = this.modesPanel.classList.contains('visible');
+  openSettings() {
     this.closeAll();
-    if (!isOpen) this.modesPanel.classList.add('visible');
+    if (this.onOpenSettings) this.onOpenSettings();
   }
 
   closeAll() {
     this.shortcutsPanel.classList.remove('visible');
-    this.modesPanel.classList.remove('visible');
   }
 
   _contains(target) {
     return this.cluster.contains(target) ||
-      this.shortcutsPanel.contains(target) ||
-      this.modesPanel.contains(target);
+      this.shortcutsPanel.contains(target);
   }
 
   _build() {
@@ -88,22 +84,21 @@ export class ShortcutsUI {
     this.modeBtn = el('button', 'hint-btn mode-hint');
     this.modeBtn.type = 'button';
     this.modeBtn.textContent = 'M';
-    this.modeBtn.title = 'Change mode';
-    this.modeBtn.setAttribute('aria-label', 'Change mode');
-    this.modeBtn.addEventListener('click', () => this.toggleModes());
+    this.modeBtn.title = 'Display settings';
+    this.modeBtn.setAttribute('aria-label', 'Display settings');
+    this.modeBtn.addEventListener('click', () => this.openSettings());
 
     this.cluster.append(this.keyboardBtn, this.modeBtn);
 
     this.shortcutsPanel = el('div', 'hint-panel shortcuts-panel');
-    this.modesPanel = el('div', 'hint-panel mode-panel');
 
-    document.body.append(this.cluster, this.shortcutsPanel, this.modesPanel);
+    document.body.append(this.cluster, this.shortcutsPanel);
   }
 
   _updateModeButton() {
     if (!this.mode) return;
-    this.modeBtn.title = `Change mode (current: ${this.mode.label})`;
-    this.modeBtn.setAttribute('aria-label', `Change mode, current mode ${this.mode.label}`);
+    this.modeBtn.title = `Display settings (current: ${this.mode.label})`;
+    this.modeBtn.setAttribute('aria-label', `Display settings, current mode ${this.mode.label}`);
   }
 
   _renderShortcuts() {
@@ -184,41 +179,5 @@ export class ShortcutsUI {
     }
 
     return row;
-  }
-
-  _renderModes() {
-    this.modesPanel.replaceChildren();
-
-    const title = el('div', 'panel-title');
-    title.textContent = 'Display Mode';
-    this.modesPanel.appendChild(title);
-
-    this.modes.forEach((mode) => {
-      const isActive = this.mode && mode.id === this.mode.id;
-      const button = el('button', `mode-option${isActive ? ' active' : ''}`);
-      button.type = 'button';
-      if (isActive) button.setAttribute('aria-current', 'true');
-
-      const name = el('span', 'mode-option-name');
-      name.textContent = mode.label;
-      button.appendChild(name);
-
-      if (mode.description) {
-        const desc = el('span', 'mode-option-desc');
-        desc.textContent = mode.description;
-        button.appendChild(desc);
-      }
-
-      button.addEventListener('click', () => {
-        if (this.onModeSelect) this.onModeSelect(mode.id);
-        this.closeAll();
-      });
-
-      this.modesPanel.appendChild(button);
-    });
-
-    const footer = el('div', 'panel-footer');
-    footer.textContent = 'Press K for keyboard shortcuts';
-    this.modesPanel.appendChild(footer);
   }
 }

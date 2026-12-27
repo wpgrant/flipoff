@@ -1,15 +1,14 @@
-import { Mode } from '../Mode.js?v=20261226a';
-import { showToast } from '../../core/toast.js?v=20261226a';
-import { getRuntimeConfig } from '../../core/runtime.js?v=20261226a';
+import { Mode } from '../Mode.js?v=20261227a';
+import { showToast } from '../../core/toast.js?v=20261227a';
+import { getModeSettings, updateModeSetting } from '../../core/settings.js?v=20261227a';
 
 // Word source:
 //   ./words.js       — generated list with definitions (default)
 //   ./words-light.js — curated 30-word list with definitions
 // To use the curated list, change the import below.
-import { WORDS } from './words.js?v=20261226a';
+import { WORDS } from './words.js?v=20261227a';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const WORDLE_STORAGE_KEY = 'flipoff.wordoftheday.wordle';
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December'
@@ -196,27 +195,11 @@ export class WordOfTheDayMode extends Mode {
   }
 
   _loadWordlePreference() {
-    // An explicit startup setting wins; otherwise use the saved toggle.
-    const configured = getRuntimeConfig().wordOfTheDay.wordle;
-    if (configured !== null) return configured;
-
-    try {
-      const stored = localStorage.getItem(WORDLE_STORAGE_KEY);
-      if (stored === 'on') return true;
-      if (stored === 'off') return false;
-    } catch (e) {
-      // Storage can be unavailable in private browsing.
-    }
-
-    return false;
+    return Boolean(getModeSettings('wordoftheday').wordle);
   }
 
   _saveWordlePreference() {
-    try {
-      localStorage.setItem(WORDLE_STORAGE_KEY, this.wordleOnly ? 'on' : 'off');
-    } catch (e) {
-      // Storage can be unavailable in private browsing; the toggle still works.
-    }
+    updateModeSetting('wordoftheday', 'wordle', this.wordleOnly);
   }
 
   _render() {

@@ -1,6 +1,6 @@
-import { Mode } from '../Mode.js?v=20261226a';
-import { showToast } from '../../core/toast.js?v=20261226a';
-import { getRuntimeConfig } from '../../core/runtime.js?v=20261226a';
+import { Mode } from '../Mode.js?v=20261227a';
+import { showToast } from '../../core/toast.js?v=20261227a';
+import { getModeSettings, updateModeSetting } from '../../core/settings.js?v=20261227a';
 import {
   addDays,
   buildSeries,
@@ -8,11 +8,9 @@ import {
   daysBetween,
   loadWeightSeries,
   startOfDay
-} from './weightData.js?v=20261226a';
+} from './weightData.js?v=20261227a';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const STORAGE_KEY = 'flipoff.weight.style';
-const NUMBERS_KEY = 'flipoff.weight.numbers';
 const DEFAULT_STYLE = 'line';
 const GRID_MONTHS = 6;
 
@@ -137,7 +135,7 @@ export class WeightMode extends Mode {
   constructor(context) {
     super(context);
 
-    this.config = getRuntimeConfig().weight || {};
+    this.config = getModeSettings('weight');
     this.styleKey = this._initialStyle();
     this.showNumbers = this._loadNumbersPreference();
     this.series = null;
@@ -348,8 +346,7 @@ export class WeightMode extends Mode {
     const params = new URLSearchParams(window.location.search);
     const candidates = [
       params.get('weightStyle') || params.get('style'),
-      this.config.style,
-      this._savedStyle()
+      this.config.style
     ];
 
     for (const candidate of candidates) {
@@ -360,31 +357,13 @@ export class WeightMode extends Mode {
     return DEFAULT_STYLE;
   }
 
-  _savedStyle() {
-    try {
-      return localStorage.getItem(STORAGE_KEY);
-    } catch (error) {
-      return null;
-    }
-  }
-
   _loadNumbersPreference() {
-    try {
-      const stored = localStorage.getItem(NUMBERS_KEY);
-      if (stored === 'off') return false;
-      if (stored === 'on') return true;
-    } catch (error) {
-      // Storage can be unavailable in private browsing; show numbers.
-    }
-    return true;
+    return this.config.showNumbers !== false;
   }
 
   _saveNumbersPreference() {
-    try {
-      localStorage.setItem(NUMBERS_KEY, this.showNumbers ? 'on' : 'off');
-    } catch (error) {
-      // Storage can be unavailable; the toggle still works for this session.
-    }
+    this.config.showNumbers = this.showNumbers;
+    updateModeSetting('weight', 'showNumbers', this.showNumbers);
   }
 
   _toggleNumbers() {
@@ -1197,11 +1176,8 @@ export class WeightMode extends Mode {
     if (id === this.styleKey) return;
 
     this.styleKey = id;
-    try {
-      localStorage.setItem(STORAGE_KEY, id);
-    } catch (error) {
-      // Storage can be unavailable in private browsing; the style still works.
-    }
+    this.config.style = id;
+    updateModeSetting('weight', 'style', id);
 
     this._ensureSelectionForView();
     this._render();

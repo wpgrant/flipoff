@@ -4,19 +4,18 @@
 // Home Assistant credentials live in the HA_TOKEN environment variable, and
 // nginx injects them into the /ha/ proxy (see compose.yaml and nginx/).
 window.FLIPOFF_CONFIG = {
-  // 'flipboard', 'wordoftheday', 'weight' or 'realtime'. Remove to restore the last mode.
+  // Fallback default mode ('flipboard', 'wordoftheday', 'weight' or
+  // 'realtime') when modeCycle.modes is empty.
   startMode: 'flipboard',
+  // Defaults shown in the settings menu. In-app changes are saved separately.
   modeCycle: {
-    // Modes included in automatic rotation, in order.
+    // Modes selected by default, in rotation order.
     modes: ['flipboard', 'wordoftheday', 'weight'],
-    // Seconds between each switch.
-    intervalSeconds: 30,
-    // Start cycling automatically. Press C to toggle it at runtime.
-    enabled: false
+    // Seconds between each switch when more than one mode is selected.
+    intervalSeconds: 30
   },
   wordOfTheDay: {
-    // true for 5-letter Wordle words, false to force them off.
-    // Remove to use the saved in-app toggle.
+    // Default for the Wordle words setting: true for 5-letter words only.
     wordle: false
   },
   weight: {
@@ -36,8 +35,10 @@ window.FLIPOFF_CONFIG = {
     // Fallback display unit when Home Assistant does not report one.
     unit: 'lb',
     // Startup style: 'line' (Line), 'grid' (Weekly) or 'months' (Monthly).
-    // Remove to restore the last style chosen with L/G/V/S.
+    // Remove to use Line.
     style: null,
+    // Show absolute weight values at startup.
+    showNumbers: true,
     // true to force demo data even when Home Assistant is configured.
     demo: false
   },

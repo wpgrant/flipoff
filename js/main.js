@@ -1,10 +1,17 @@
-import { SoundEngine } from './core/SoundEngine.js?v=20261226a';
-import { ModeManager } from './core/ModeManager.js?v=20261226a';
-import { KeyboardController } from './core/KeyboardController.js?v=20261226a';
-import { SwipeController } from './core/SwipeController.js?v=20261226a';
-import { ShortcutsUI } from './core/ShortcutsUI.js?v=20261226a';
-import { installViewportHeightFallback } from './core/viewport.js?v=20261226a';
-import { MODES } from './modes/index.js?v=20261226a';
+import { SoundEngine } from './core/SoundEngine.js?v=20261227a';
+import { ModeManager } from './core/ModeManager.js?v=20261227a';
+import { KeyboardController } from './core/KeyboardController.js?v=20261227a';
+import { SwipeController } from './core/SwipeController.js?v=20261227a';
+import { ShortcutsUI } from './core/ShortcutsUI.js?v=20261227a';
+import { SettingsUI } from './core/SettingsUI.js?v=20261227a';
+import {
+  applySettings,
+  getDefaults,
+  getSettings,
+  hasSavedSettings
+} from './core/settings.js?v=20261227a';
+import { installViewportHeightFallback } from './core/viewport.js?v=20261227a';
+import { MODES } from './modes/index.js?v=20261227a';
 
 installViewportHeightFallback();
 
@@ -100,10 +107,38 @@ document.addEventListener('DOMContentLoaded', () => {
 
   MODES.forEach((definition) => modeManager.register(definition));
 
+  const runModeSettings = async (settings, { force = false, targetMode = null } = {}) => {
+    modeManager.configureCycle(settings);
+    const modes = settings.modes;
+    if (!modes.length) return false;
+
+    let target = targetMode && modeManager.has(targetMode) ? targetMode : modes[0];
+    if (!targetMode && !force && modeManager.activeId && modes.includes(modeManager.activeId)) {
+      target = modeManager.activeId;
+    }
+
+    const started = await modeManager.start(target, { force });
+    if (started && modes.length > 1 && modes.includes(target)) {
+      modeManager.startRotation();
+    }
+    return started;
+  };
+
+  const settingsUI = new SettingsUI({
+    onApply: async (settings) => {
+      const saved = applySettings(settings);
+      settingsUI.close();
+      const activeMode = modeManager.activeId;
+      const targetMode = activeMode && saved.modes.includes(activeMode) ? activeMode : null;
+      await runModeSettings(saved, { force: true, targetMode });
+    }
+  });
+
   const keyboard = new KeyboardController({
     modeManager,
     soundEngine,
-    shortcutsUI
+    shortcutsUI,
+    settingsUI
   });
 
   // Swipe left/right/up behaves like the corresponding arrow key.
@@ -121,7 +156,14 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   shortcutsUI.setGlobalShortcuts(() => keyboard.globalShortcuts);
-  shortcutsUI.onModeSelect = (id) => modeManager.start(id);
+  shortcutsUI.onOpenSettings = () => {
+    shortcutsUI.closeAll();
+    settingsUI.open({
+      settings: getSettings(),
+      defaults: getDefaults(),
+      dismissible: Boolean(modeManager.activeId) || hasSavedSettings()
+    });
+  };
 
   // Initialize audio on first user interaction (browser autoplay policy)
   let audioInitialized = false;
@@ -143,18 +185,27 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // A `?mode=` query parameter is handy for deep links and previews.
   const requestedMode = new URLSearchParams(window.location.search).get('mode');
-  const startMode = requestedMode && modeManager.has(requestedMode)
+  const deepLinkMode = requestedMode && modeManager.has(requestedMode)
     ? requestedMode
-    : modeManager.restore();
+    : null;
 
-  if (!startMode) {
+  if (!hasSavedSettings() && !deepLinkMode) {
+    loader.hide();
+    settingsUI.open({
+      settings: getSettings(),
+      defaults: getDefaults(),
+      dismissible: false
+    });
+    return;
+  }
+
+  const settings = getSettings();
+  if (!settings.modes.length) {
     loader.fail('No modes found', 'No display modes are registered.', {
       onRetry: () => window.location.reload()
     });
     return;
   }
 
-  modeManager.start(startMode).then((started) => {
-    if (started) modeManager.startConfiguredRotation();
-  });
+  runModeSettings(settings, { targetMode: deepLinkMode });
 });

@@ -1,10 +1,11 @@
-import { showToast } from './toast.js?v=20261226a';
+import { showToast } from './toast.js?v=20261227a';
 
 export class KeyboardController {
-  constructor({ modeManager, soundEngine, shortcutsUI }) {
+  constructor({ modeManager, soundEngine, shortcutsUI, settingsUI }) {
     this.modeManager = modeManager;
     this.soundEngine = soundEngine;
     this.shortcutsUI = shortcutsUI;
+    this.settingsUI = settingsUI || null;
 
     document.addEventListener('keydown', (e) => this._handleKey(e));
   }
@@ -49,6 +50,8 @@ export class KeyboardController {
 
   /** Run the first shortcut matching a KeyboardEvent.key value. */
   press(key) {
+    if (this.settingsUI && this.settingsUI.isOpen()) return false;
+
     const modeShortcuts = this.modeManager.active ? this.modeManager.active.shortcuts : [];
     const shortcuts = [...modeShortcuts, ...this.globalShortcuts];
 
@@ -68,9 +71,21 @@ export class KeyboardController {
 
   _handleKey(e) {
     const target = e.target;
+    if (this.settingsUI && this.settingsUI.isOpen()) {
+      // The settings page handles its own Escape and keeps text fields usable.
+      if (target && (
+        target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.isContentEditable
+      )) return;
+      return;
+    }
+
     if (target && (
       target.tagName === 'INPUT' ||
       target.tagName === 'TEXTAREA' ||
+      target.tagName === 'SELECT' ||
       target.isContentEditable
     )) return;
 

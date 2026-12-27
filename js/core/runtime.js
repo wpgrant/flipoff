@@ -9,8 +9,7 @@ const DEFAULTS = {
   startMode: null,
   modeCycle: {
     modes: [],
-    intervalSeconds: 30,
-    enabled: false
+    intervalSeconds: 30
   },
   wordOfTheDay: {
     wordle: null
@@ -23,6 +22,7 @@ const DEFAULTS = {
     refreshMinutes: 60,
     unit: 'lb',
     style: null,
+    showNumbers: true,
     demo: false
   },
   realTime: {
@@ -109,10 +109,7 @@ export function getRuntimeConfig() {
         DEFAULTS.modeCycle.intervalSeconds,
         5,
         86400
-      ),
-      enabled: rawCycle.enabled === undefined
-        ? DEFAULTS.modeCycle.enabled
-        : Boolean(toBoolean(rawCycle.enabled))
+      )
     },
     wordOfTheDay: {
       ...DEFAULTS.wordOfTheDay,
@@ -138,6 +135,11 @@ export function getRuntimeConfig() {
       style: weight.style == null
         ? null
         : toChoice(weight.style, WEIGHT_STYLES, null),
+      showNumbers: weight.showNumbers === undefined
+        ? DEFAULTS.weight.showNumbers
+        : (toBoolean(weight.showNumbers) === null
+          ? DEFAULTS.weight.showNumbers
+          : Boolean(toBoolean(weight.showNumbers))),
       demo: weight.demo === undefined
         ? false
         : Boolean(toBoolean(weight.demo))

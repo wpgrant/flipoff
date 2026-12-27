@@ -15,7 +15,8 @@ fork keeps that experience and adds:
 
 - A small mode system with a shared board area
 - Mode-aware keyboard shortcuts
-- A subtle bottom-left mode picker (`M`) and shortcut panel (`K`)
+- A first-run Display settings page, reopened from the bottom-left `M` button,
+  with a shortcut and realtime settings panel (`K`)
 - A calendar-style **Word of the Day** mode with a generated 100k-word
   dictionary list alongside the original **Flipboard**
 - A **Weight** mode that charts a Home Assistant weight sensor over the last
@@ -49,15 +50,17 @@ site without Docker, you need to provide your own reverse proxy for `/ha/`.
 ## Runtime Configuration
 
 Runtime settings live in `runtime/config.js`. The file is loaded before the app
-starts, so you can edit it per deployment without rebuilding anything.
+starts, so you can edit it per deployment without rebuilding anything. Its
+values are the **defaults** offered by the settings page and its **Defaults**
+button. The settings applied in the browser are saved separately in
+`localStorage`.
 
 ```js
 window.FLIPOFF_CONFIG = {
   startMode: 'flipboard',
   modeCycle: {
     modes: ['flipboard', 'wordoftheday', 'weight'],
-    intervalSeconds: 30,
-    enabled: false
+    intervalSeconds: 30
   },
   wordOfTheDay: {
     wordle: false
@@ -70,6 +73,7 @@ window.FLIPOFF_CONFIG = {
     refreshMinutes: 60,
     unit: 'lb',
     style: null,
+    showNumbers: true,
     demo: false
   },
   realTime: {
@@ -78,38 +82,51 @@ window.FLIPOFF_CONFIG = {
 };
 ```
 
-- `startMode`: `'flipboard'`, `'wordoftheday'`, `'weight'` or `'realtime'`. Remove
-  it to restore the last selected mode.
-- `modeCycle`: automatic mode rotation. `modes` lists the modes in order,
-  `intervalSeconds` sets the delay between switches (minimum 5), and
-  `enabled: true` starts cycling automatically. Press `C` to toggle it at
-  runtime.
-- `wordOfTheDay.wordle`: `true` to start with 5-letter Wordle words, `false` to
-  force them off. Remove it to use the saved in-app toggle.
-- `weight.*`: chart settings. Home Assistant credentials come from `.env`
-  (`HA_URL`, `HA_TOKEN`), not this file. Remove `proxyUrl` to show demo data.
+- `modeCycle`: defaults for the settings page. `modes` lists which mode buttons
+  start enabled and their rotation order; `intervalSeconds` sets the default
+  delay between switches (minimum 5). Applying settings with two or more modes
+  enabled starts cycling automatically; press `C` to toggle cycling at runtime.
+- `startMode`: fallback default if `modeCycle.modes` is empty. A `?mode=` query
+  parameter still deep-links to a specific mode.
+- `wordOfTheDay.wordle`: default for the Wordle words setting.
+- `weight.*`: default chart settings, including `showNumbers` for absolute
+  weight values. Home Assistant credentials come from `.env` (`HA_URL`,
+  `HA_TOKEN`), not this file. Remove `proxyUrl` to show demo data.
   See [Home Assistant Integration](#home-assistant-integration).
 - `realTime.timeZone`: optional IANA time zone for the Real Time clock, such as
   `'Europe/Amsterdam'`. Leave empty to use the display's local time.
 
-Values in this file take precedence over saved in-app choices. Remove a
-property to let the display remember its own setting.
+Edit these values to change the defaults, then click **Defaults** in the
+settings page and **Apply**. Saved browser settings are stored under
+`flipoff.settings.v1`; clear that key to see the first-run setup again.
 
 In Docker, `runtime/config.js` is part of the read-only site mount, so edit it
 on the host and reload the page. For multiple environments, keep a separate
 copy of this file or mount a per-environment version over it.
 
-## Modes
+## Modes and Display Settings
 
-Use the **M** button in the bottom-left corner to open the mode picker. The
-selected mode is remembered in `localStorage`. `runtime/config.js` sets the
-starting mode; remove `startMode` there to restore the last selected mode.
+The first time the page is opened (before any settings have been applied), a
+**Display settings** page is shown. It walks through:
+
+1. **Modes** — toggle each display mode on or off. At least one must stay on.
+   If two or more are on, the display cycles through them automatically.
+2. **Cycle interval** — the number of seconds between mode switches.
+3. **Mode settings** — a tab for each enabled mode with that mode's options.
+4. **Defaults / Apply** — **Defaults** reloads the values from
+   `runtime/config.js`; **Apply** saves and starts the selected modes.
+
+After that, the **M** button in the bottom-left corner reopens the same settings
+page prefilled with the current choices. Applying again updates the running
+display. The `K` button and `K` key still open the shortcut panel with realtime
+mode toggles such as `W`, `N` and `L`/`G`/`V`/`S`.
 
 ### Lazy Mode Loading
 
-Modes are loaded on demand. The mode picker only carries each mode's name and
-description; a mode's CSS and JavaScript are fetched the first time it is
-opened. Starting with `startMode: 'weight'` (or opening `?mode=weight`) means
+Modes are loaded on demand. The settings page only uses lightweight metadata
+from `js/modes/index.js` (names, descriptions and settings schemas), so browsing
+mode tabs never downloads a mode's JavaScript or CSS. A mode is fetched the
+first time it is actually started. Starting with only Flipboard enabled means
 the other modes—including the large Word of the Day dictionary—are never
 fetched. Loaded modes stay cached for the rest of the session.
 
@@ -118,19 +135,19 @@ Reload option, so a slow or broken mode never leaves a blank screen.
 
 ### Automatic Mode Cycling
 
-`runtime/config.js` defines which modes are included and how long to wait:
+Enable two or more modes in the settings page and they cycle in the order shown
+on the tabs. The interval comes from the **Cycle interval** field (the default
+comes from `runtime/config.js`):
 
 ```js
 modeCycle: {
   modes: ['flipboard', 'wordoftheday', 'weight'],
-  intervalSeconds: 30,
-  enabled: false
+  intervalSeconds: 30
 }
 ```
 
-Press `C` to start or stop cycling. The shortcut panel shows the current state
-as `ON` or `OFF`. Modes run in the listed order, and modes that are not
-registered are skipped. Set `enabled: true` to start cycling when the app loads.
+Press `C` to start or stop cycling at runtime. The shortcut panel shows the
+current state as `ON` or `OFF`. Modes that are not registered are skipped.
 
 ### Flipboard
 
@@ -158,9 +175,10 @@ headword, part of speech, and definition. The default word list contains over
 
 When Wordle words is enabled, today's word, next/previous, and random all draw
 only from 5-letter words. The card title changes to **Wordle of the Day** while
-it is enabled. The shortcut panel shows the current state as `ON` or `OFF`, and
-the preference is remembered in `localStorage`. `runtime/config.js` sets the
-startup state; remove `wordOfTheDay.wordle` there to use the saved toggle.
+it is enabled. Set it in the **Word of the Day** settings tab. Pressing `W`
+toggles it in realtime and saves the change so the settings tab stays in sync.
+The shortcut panel shows the current state as `ON` or `OFF`. The default comes
+from `runtime/config.js`.
 
 ### Weight
 
@@ -204,10 +222,13 @@ views remain.
 | `R` | Refresh data now |
 | `T` | Jump to today |
 
-The chosen view and number visibility are remembered in `localStorage`. Set
-`weight.style` in `runtime/config.js` to override the view (`'line'` = Line,
-`'grid'` = Weekly, `'months'` = Monthly), or link straight to the mode with
-`?mode=weight`.
+The startup view and number visibility can be set in the **Weight** settings
+tab; pressing `L`/`G`/`V`/`S` or `N` in the mode also updates the saved
+settings. Set defaults in `runtime/config.js` (`weight.style`: `'line'` = Line,
+`'grid'` = Weekly, `'months'` = Monthly; `weight.showNumbers`: `true`/`false`).
+The other Weight tab options—entity ID, proxy URL, source, days, refresh
+minutes, fallback unit and demo data—are saved with the rest of the display
+settings too. Link straight to the mode with `?mode=weight`.
 
 ### Real Time
 
@@ -231,11 +252,11 @@ The painted hands always follow the current time, with the hour hand redrawn at
 each hour like the installation.
 
 The mode is entirely procedural Canvas artwork — no video or external assets.
-It uses local time by default; set `realTime.timeZone` in `runtime/config.js` to
-show another zone, or deep-link with `?mode=realtime`. The animation respects
-`prefers-reduced-motion` (the hands still update every minute, but the painter
-stays in his ready pose). There are no mode-specific shortcuts; `K` lists the
-global shortcuts.
+It uses local time by default; set the time zone in the **Real Time** settings
+tab, or set `realTime.timeZone` in `runtime/config.js` as the default, or
+deep-link with `?mode=realtime`. The animation respects `prefers-reduced-motion`
+(the hands still update every minute, but the painter stays in his ready pose).
+There are no mode-specific shortcuts; `K` lists the global shortcuts.
 
 ## Home Assistant Integration
 
@@ -332,12 +353,13 @@ These global shortcuts work in every mode:
 | `F` | Toggle fullscreen |
 | `M` | Toggle mute |
 | `C` | Toggle automatic mode cycling |
-| `Escape` | Exit fullscreen / close panels |
+| `Escape` | Exit fullscreen / close panels or settings |
 
 The **K** button (or the `K` key) shows the shortcuts for the active mode plus
 the global shortcuts. Mode-specific shortcuts live with their mode, so the panel
 only lists what is currently available. Every row in the panel is a button, so
-you can click or tap it to run that action.
+you can click or tap it to run that action. The bottom-left **M** button opens
+the Display settings page; the `M` key remains the mute shortcut.
 
 On touch screens, swipes behave like the arrow keys: left/right move between
 items, up picks a random word in Word of the Day, and down returns to today's
@@ -360,7 +382,8 @@ flipoff/
     layout.css                 — Page layout
     board.css                  — Split-flap board container and accent bars
     tile.css                   — Tile styling and 3D flip animation
-    ui.css                     — Shortcut panel, mode picker and toast
+    ui.css                     — Shortcut panel, mode controls and toast
+    settings.css               — First-run / M-button Display settings page
     responsive.css             — Media queries for all screen sizes
     modes/
       wordoftheday.css         — Calendar/dictionary layout for Word of the Day
@@ -374,9 +397,11 @@ flipoff/
       SoundEngine.js           — Audio playback with Web Audio API
       KeyboardController.js    — Global + active-mode shortcut dispatch
       ModeManager.js           — On-demand mode loading, switching and persistence
-      ShortcutsUI.js           — Bottom-left shortcut panel and mode picker
+      ShortcutsUI.js           — Bottom-left shortcut panel and settings button
+      SettingsUI.js            — First-run / M-button Display settings page
+      settings.js              — Saved settings, config-backed defaults and validation
       SwipeController.js       — Touch swipe navigation
-      runtime.js               — Reads window.FLIPOFF_CONFIG
+      runtime.js               — Reads and normalizes window.FLIPOFF_CONFIG defaults
       viewport.js              — Viewport-height fallback for browsers without dvh
       config.js                — Shared grid size, timing and color settings
       toast.js                 — Small status messages
@@ -453,8 +478,12 @@ list, switch the import in `WordOfTheDayMode.js` to `./words-light.js`.
 5. Add mode-specific shortcuts with the `shortcuts` getter. Each shortcut is
    `{ keys, label, hint, action }`.
 6. Register a lazy definition for it in `js/modes/index.js` with its `id`,
-   `label`, `description`, and a `load()` function that loads its CSS and
-   imports the mode class.
+   `label`, `description`, a `settings` schema (optional) and a `load()`
+   function that loads its CSS and imports the mode class. Settings fields are
+   lightweight metadata (`key`, `label`, `type`, and `default(config)`), so the
+   settings page can render them without downloading the mode.
+7. Read mode settings with `getModeSettings(modeId)` from `js/core/settings.js`
+   and persist realtime toggles with `updateModeSetting(modeId, key, value)`.
 
 Global shortcuts stay in `KeyboardController.js`; mode shortcuts live with their
 mode.

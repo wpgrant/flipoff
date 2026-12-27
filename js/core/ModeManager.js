@@ -1,4 +1,5 @@
-import { getRuntimeConfig } from './runtime.js?v=20261226a';
+import { getRuntimeConfig } from './runtime.js?v=20261227a';
+import { getSettings } from './settings.js?v=20261227a';
 
 const STORAGE_KEY = 'flipoff.mode';
 
@@ -28,9 +29,27 @@ export class ModeManager {
     this.activeId = null;
     this._startToken = 0;
     this._loadingId = null;
-    this.cycle = getRuntimeConfig().modeCycle;
     this._cycleTimer = null;
     this._rotating = false;
+    this.cycle = { modes: [], intervalSeconds: 30 };
+    this._applyCycleSettings(getSettings());
+  }
+
+  _applyCycleSettings(settings) {
+    const modes = Array.isArray(settings && settings.modes) ? settings.modes : [];
+    const intervalSeconds = settings && Number.isFinite(settings.intervalSeconds)
+      ? settings.intervalSeconds
+      : 30;
+    this.cycle = {
+      modes: [...modes],
+      intervalSeconds
+    };
+  }
+
+  /** Replace the active rotation configuration and stop any running cycle. */
+  configureCycle(settings) {
+    this.stopRotation();
+    this._applyCycleSettings(settings);
   }
 
   register(definition) {
@@ -61,10 +80,10 @@ export class ModeManager {
     return this.modes.has(id);
   }
 
-  async start(id) {
+  async start(id, { force = false } = {}) {
     const definition = this.modes.get(id);
     if (!definition) return false;
-    if (id === this.activeId) {
+    if (id === this.activeId && !force) {
       if (this._rotating) this._scheduleCycle();
       return true;
     }
@@ -192,7 +211,8 @@ export class ModeManager {
   }
 
   startConfiguredRotation() {
-    if (this.cycle.enabled) this.startRotation();
+    if (this.cycleModes().length >= 2) return this.startRotation();
+    return false;
   }
 
   _scheduleCycle() {
