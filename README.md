@@ -105,6 +105,17 @@ Use the **M** button in the bottom-left corner to open the mode picker. The
 selected mode is remembered in `localStorage`. `runtime/config.js` sets the
 starting mode; remove `startMode` there to restore the last selected mode.
 
+### Lazy Mode Loading
+
+Modes are loaded on demand. The mode picker only carries each mode's name and
+description; a mode's CSS and JavaScript are fetched the first time it is
+opened. Starting with `startMode: 'weight'` (or opening `?mode=weight`) means
+the other modes—including the large Word of the Day dictionary—are never
+fetched. Loaded modes stay cached for the rest of the session.
+
+A loading overlay is shown while a mode is loading and reports failures with a
+Reload option, so a slow or broken mode never leaves a blank screen.
+
 ### Automatic Mode Cycling
 
 `runtime/config.js` defines which modes are included and how long to wait:
@@ -362,7 +373,7 @@ flipoff/
       Tile.js                  — Individual tile animation logic
       SoundEngine.js           — Audio playback with Web Audio API
       KeyboardController.js    — Global + active-mode shortcut dispatch
-      ModeManager.js           — Mode registry, switching and persistence
+      ModeManager.js           — On-demand mode loading, switching and persistence
       ShortcutsUI.js           — Bottom-left shortcut panel and mode picker
       SwipeController.js       — Touch swipe navigation
       runtime.js               — Reads window.FLIPOFF_CONFIG
@@ -371,7 +382,7 @@ flipoff/
       toast.js                 — Small status messages
       flapAudio.js             — Embedded audio data (base64)
     modes/
-      index.js                 — Mode registry (add new modes here)
+      index.js                 — Mode metadata and lazy loaders (add modes here)
       Mode.js                  — Base class and mode contract
       flipboard/
         FlipboardMode.js       — Quote rotation and flipboard shortcuts
@@ -441,7 +452,9 @@ list, switch the import in `WordOfTheDayMode.js` to `./words-light.js`.
 4. Implement `start()` and `stop()` for timers or other lifecycle work.
 5. Add mode-specific shortcuts with the `shortcuts` getter. Each shortcut is
    `{ keys, label, hint, action }`.
-6. Register the class in `js/modes/index.js`.
+6. Register a lazy definition for it in `js/modes/index.js` with its `id`,
+   `label`, `description`, and a `load()` function that loads its CSS and
+   imports the mode class.
 
 Global shortcuts stay in `KeyboardController.js`; mode shortcuts live with their
 mode.

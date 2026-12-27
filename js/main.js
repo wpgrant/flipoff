@@ -8,20 +8,97 @@ import { MODES } from './modes/index.js';
 
 installViewportHeightFallback();
 
+const loader = window.flipoffLoader || {
+  show() {},
+  hide() {},
+  fail() {}
+};
+
 document.addEventListener('DOMContentLoaded', () => {
   const boardContainer = document.getElementById('board-container');
   if (!boardContainer) return;
 
+  let modeManager = null;
+  let loadRevealTimer = null;
+  let loadTickTimer = null;
+  let loadStartedAt = 0;
+  let loadingDefinition = null;
+
+  const clearLoadTimers = () => {
+    if (loadRevealTimer) {
+      clearTimeout(loadRevealTimer);
+      loadRevealTimer = null;
+    }
+    if (loadTickTimer) {
+      clearInterval(loadTickTimer);
+      loadTickTimer = null;
+    }
+  };
+
+  const showModeLoader = (definition) => {
+    const label = definition.label || definition.id;
+    loadStartedAt = Date.now();
+    loader.show(`Loading ${label}…`, 'Preparing mode files');
+    loadTickTimer = setInterval(() => {
+      if (loadingDefinition !== definition) return;
+      const seconds = Math.floor((Date.now() - loadStartedAt) / 1000);
+      const detail = seconds >= 3
+        ? `Still working… ${seconds}s. Larger modes can take a while on older devices.`
+        : 'Preparing mode files';
+      loader.show(`Loading ${label}…`, detail);
+    }, 1000);
+  };
+
+  const loadingHooks = {
+    onLoadStart(definition) {
+      clearLoadTimers();
+      loadingDefinition = definition;
+      if (modeManager && modeManager.active) {
+        // Switching modes is usually instant after the first time; only show
+        // the overlay if the new mode takes noticeable time to arrive.
+        loadRevealTimer = setTimeout(() => {
+          loadRevealTimer = null;
+          if (loadingDefinition === definition) showModeLoader(definition);
+        }, 180);
+      } else {
+        showModeLoader(definition);
+      }
+    },
+    onLoadEnd() {
+      clearLoadTimers();
+      loadingDefinition = null;
+      loader.hide();
+    },
+    onLoadError(definition, error) {
+      clearLoadTimers();
+      loadingDefinition = null;
+      const label = definition.label || definition.id;
+      const message = error && error.message ? error.message : 'The mode failed to start.';
+      const hasActiveMode = Boolean(modeManager && modeManager.active);
+      loader.fail(
+        `Couldn’t load ${label}`,
+        `${message} ${hasActiveMode
+          ? 'Reload to try again, or close this message and choose another mode.'
+          : 'Reload to try again.'}`,
+        {
+          onRetry: () => window.location.reload(),
+          onDismiss: hasActiveMode ? () => loader.hide() : null
+        }
+      );
+    }
+  };
+
   const soundEngine = new SoundEngine();
   const shortcutsUI = new ShortcutsUI();
 
-  const modeManager = new ModeManager({
+  modeManager = new ModeManager({
     container: boardContainer,
     soundEngine,
-    onChange: (mode) => shortcutsUI.update(mode, modeManager.list())
+    onChange: (mode) => shortcutsUI.update(mode, modeManager.list()),
+    ...loadingHooks
   });
 
-  MODES.forEach((ModeClass) => modeManager.register(ModeClass));
+  MODES.forEach((definition) => modeManager.register(definition));
 
   const keyboard = new KeyboardController({
     modeManager,
@@ -69,6 +146,15 @@ document.addEventListener('DOMContentLoaded', () => {
   const startMode = requestedMode && modeManager.has(requestedMode)
     ? requestedMode
     : modeManager.restore();
-  modeManager.start(startMode);
-  modeManager.startConfiguredRotation();
+
+  if (!startMode) {
+    loader.fail('No modes found', 'No display modes are registered.', {
+      onRetry: () => window.location.reload()
+    });
+    return;
+  }
+
+  modeManager.start(startMode).then((started) => {
+    if (started) modeManager.startConfiguredRotation();
+  });
 });

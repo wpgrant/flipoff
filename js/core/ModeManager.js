@@ -5,30 +5,55 @@ const STORAGE_KEY = 'flipoff.mode';
 /**
  * Owns the registered modes and the currently active one.
  * Switching modes stops the old mode, clears the board area, and starts the
- * new mode in a fresh container.
+ * new mode in a fresh container. Mode modules are loaded on demand, and the
+ * previous mode keeps running until the new one is ready.
  */
 export class ModeManager {
-  constructor({ container, soundEngine, onChange }) {
+  constructor({
+    container,
+    soundEngine,
+    onChange,
+    onLoadStart,
+    onLoadEnd,
+    onLoadError
+  }) {
     this.container = container;
     this.soundEngine = soundEngine;
     this.onChange = onChange;
+    this.onLoadStart = onLoadStart || null;
+    this.onLoadEnd = onLoadEnd || null;
+    this.onLoadError = onLoadError || null;
     this.modes = new Map();
     this.active = null;
     this.activeId = null;
+    this._startToken = 0;
+    this._loadingId = null;
     this.cycle = getRuntimeConfig().modeCycle;
     this._cycleTimer = null;
     this._rotating = false;
   }
 
-  register(ModeClass) {
-    this.modes.set(ModeClass.id, ModeClass);
+  register(definition) {
+    if (!definition || !definition.id) return;
+    if (typeof definition === 'function') {
+      // Also accept a ready Mode class directly (useful for tests).
+      this.modes.set(definition.id, {
+        id: definition.id,
+        label: definition.label || definition.id,
+        description: definition.description || '',
+        ModeClass: definition,
+        load: async () => definition
+      });
+      return;
+    }
+    this.modes.set(definition.id, { ...definition });
   }
 
   list() {
-    return [...this.modes.values()].map((ModeClass) => ({
-      id: ModeClass.id,
-      label: ModeClass.label,
-      description: ModeClass.description
+    return [...this.modes.values()].map((mode) => ({
+      id: mode.id,
+      label: mode.label,
+      description: mode.description
     }));
   }
 
@@ -36,27 +61,80 @@ export class ModeManager {
     return this.modes.has(id);
   }
 
-  start(id) {
+  async start(id) {
+    const definition = this.modes.get(id);
+    if (!definition) return false;
     if (id === this.activeId) {
       if (this._rotating) this._scheduleCycle();
-      return;
+      return true;
     }
 
-    const ModeClass = this.modes.get(id);
-    if (!ModeClass) return;
+    const token = ++this._startToken;
+    this._loadingId = id;
+    if (this.onLoadStart) this.onLoadStart(definition);
 
+    let ModeClass;
+    try {
+      if (!definition.ModeClass) {
+        definition.ModeClass = await definition.load();
+      }
+      ModeClass = definition.ModeClass;
+      if (typeof ModeClass !== 'function') {
+        throw new Error('Mode did not load correctly');
+      }
+    } catch (error) {
+      if (token === this._startToken) {
+        this._loadingId = null;
+        if (this.onLoadError) this.onLoadError(definition, error);
+        else console.error(error);
+        if (this._rotating) this._scheduleCycle();
+      }
+      return false;
+    }
+
+    // A newer mode request superseded this one while it was loading.
+    if (token !== this._startToken) return false;
+    this._loadingId = null;
+
+    // The new module is ready. Swap modes now; the previous mode stayed alive
+    // while the module was downloading.
     if (this.active) {
       this.active.stop();
       this.active = null;
     }
-
+    this.activeId = null;
     this.container.replaceChildren();
+
+    let nextMode;
+    try {
+      // Construct after clearing: mode constructors append their view directly
+      // into the shared board container.
+      nextMode = new ModeClass({
+        container: this.container,
+        soundEngine: this.soundEngine
+      });
+    } catch (error) {
+      if (this.onLoadError) this.onLoadError(definition, error);
+      else console.error(error);
+      if (this._rotating) this._scheduleCycle();
+      return false;
+    }
+
+    this.active = nextMode;
+
+    try {
+      this.active.start();
+    } catch (error) {
+      try { this.active.stop(); } catch (e) { /* ignore cleanup errors */ }
+      this.active = null;
+      this.container.replaceChildren();
+      if (this.onLoadError) this.onLoadError(definition, error);
+      else console.error(error);
+      if (this._rotating) this._scheduleCycle();
+      return false;
+    }
+
     this.activeId = id;
-    this.active = new ModeClass({
-      container: this.container,
-      soundEngine: this.soundEngine
-    });
-    this.active.start();
 
     try {
       localStorage.setItem(STORAGE_KEY, id);
@@ -64,8 +142,10 @@ export class ModeManager {
       // Storage can be unavailable in private browsing; mode still works.
     }
 
+    if (this.onLoadEnd) this.onLoadEnd(definition);
     if (this.onChange) this.onChange(this.active);
     if (this._rotating) this._scheduleCycle();
+    return true;
   }
 
   /** Registered modes from the runtime cycle configuration, in order. */
@@ -129,7 +209,7 @@ export class ModeManager {
     }, seconds * 1000);
   }
 
-  _advanceCycle() {
+  async _advanceCycle() {
     if (!this._rotating) return;
 
     const modes = this.cycleModes();
@@ -140,8 +220,10 @@ export class ModeManager {
 
     const index = modes.indexOf(this.activeId);
     const next = modes[(index + 1) % modes.length];
-    this.start(next);
-    this._scheduleCycle();
+    const started = await this.start(next);
+    if (!started && this._rotating && !this._cycleTimer) {
+      this._scheduleCycle();
+    }
   }
 
   /** Runtime config wins, then the saved mode, then the first registered mode. */

@@ -5,19 +5,185 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#111111">
   <title>FlipOff. — Split-Flap Display</title>
+  <style>
+    /* Critical boot loader styles: shown before any external CSS or JS loads. */
+    .app-loader {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      z-index: 99999;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-sizing: border-box;
+      padding: 24px;
+      background: #0b0c0f;
+      color: #f4efe3;
+      font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+      text-align: center;
+    }
+    .app-loader[hidden] { display: none; }
+    .app-loader-card { max-width: 430px; }
+    .app-loader-mark {
+      margin-bottom: 24px;
+      color: #b9a88d;
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+    }
+    .app-loader-spinner {
+      width: 36px;
+      height: 36px;
+      margin: 0 auto 22px;
+      border: 3px solid rgba(255, 255, 255, 0.14);
+      border-top-color: #f5c76b;
+      border-radius: 50%;
+      animation: app-loader-spin 0.9s linear infinite;
+    }
+    .app-loader-title {
+      margin-bottom: 8px;
+      font-size: 22px;
+      font-weight: 700;
+      line-height: 1.25;
+    }
+    .app-loader-detail {
+      color: rgba(244, 239, 227, 0.64);
+      font-size: 14px;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+      word-wrap: break-word;
+    }
+    .app-loader-actions { margin-top: 22px; }
+    .app-loader-btn {
+      margin: 4px;
+      padding: 10px 18px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.08);
+      color: #f4efe3;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .app-loader-btn:hover { background: rgba(255, 255, 255, 0.16); }
+    .app-loader-btn[hidden] { display: none; }
+    .app-loader-retry {
+      border-color: rgba(245, 199, 107, 0.55);
+      background: rgba(245, 199, 107, 0.16);
+      color: #f5c76b;
+    }
+    .app-loader.is-error .app-loader-spinner {
+      animation: none;
+      border-color: rgba(248, 113, 113, 0.35);
+      border-top-color: #f87171;
+    }
+    @keyframes app-loader-spin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
   <link rel="stylesheet" href="css/reset.css">
   <link rel="stylesheet" href="css/layout.css">
   <link rel="stylesheet" href="css/board.css">
   <link rel="stylesheet" href="css/tile.css">
   <link rel="stylesheet" href="css/ui.css">
-  <link rel="stylesheet" href="css/modes/wordoftheday.css">
-  <link rel="stylesheet" href="css/modes/weight.css">
-  <link rel="stylesheet" href="css/modes/realtime.css">
   <link rel="stylesheet" href="css/responsive.css">
 </head>
 <body class="board-only">
   <main class="board-section" id="board-container"></main>
 
+  <div class="app-loader" id="app-loader" role="status" aria-live="polite">
+    <div class="app-loader-card">
+      <div class="app-loader-mark">FlipOff.</div>
+      <div class="app-loader-spinner" aria-hidden="true"></div>
+      <div class="app-loader-title" id="app-loader-title">Starting FlipOff…</div>
+      <div class="app-loader-detail" id="app-loader-detail">Loading the interface</div>
+      <div class="app-loader-actions">
+        <button type="button" class="app-loader-btn app-loader-retry" id="app-loader-retry" hidden>Retry</button>
+        <button type="button" class="app-loader-btn" id="app-loader-dismiss" hidden>Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var loader = document.getElementById('app-loader');
+      if (!loader) return;
+      var titleEl = document.getElementById('app-loader-title');
+      var detailEl = document.getElementById('app-loader-detail');
+      var retryBtn = document.getElementById('app-loader-retry');
+      var dismissBtn = document.getElementById('app-loader-dismiss');
+      var retryHandler = null;
+
+      function show(title, detail) {
+        loader.hidden = false;
+        loader.className = 'app-loader';
+        titleEl.textContent = title || 'Loading FlipOff…';
+        detailEl.textContent = detail || '';
+        retryBtn.hidden = true;
+        dismissBtn.hidden = true;
+        retryHandler = null;
+      }
+
+      function hide() {
+        loader.hidden = true;
+        retryBtn.hidden = true;
+        dismissBtn.hidden = true;
+      }
+
+      function fail(title, detail, options) {
+        options = options || {};
+        loader.hidden = false;
+        loader.className = 'app-loader is-error';
+        titleEl.textContent = title || 'Something went wrong';
+        detailEl.textContent = detail || '';
+        retryHandler = options.onRetry || null;
+        retryBtn.hidden = !retryHandler;
+        dismissBtn.hidden = !options.onDismiss;
+        dismissBtn.onclick = options.onDismiss || null;
+      }
+
+      retryBtn.addEventListener('click', function () {
+        if (retryHandler) retryHandler();
+      });
+
+      window.addEventListener('error', function (event) {
+        if (!loader || loader.hidden || loader.className.indexOf('is-error') !== -1) return;
+        var message = event && event.message
+          ? event.message
+          : (event && event.target && event.target.src
+            ? 'Failed to load ' + event.target.src
+            : 'A script failed to load');
+        fail('Could not finish loading', message, {
+          onRetry: function () { window.location.reload(); }
+        });
+      }, true);
+
+      window.addEventListener('unhandledrejection', function (event) {
+        if (!loader || loader.hidden || loader.className.indexOf('is-error') !== -1) return;
+        var reason = event && event.reason
+          ? (event.reason.message || String(event.reason))
+          : 'Unknown error';
+        fail('Could not finish loading', reason, {
+          onRetry: function () { window.location.reload(); }
+        });
+      });
+
+      window.flipoffLoader = { show: show, hide: hide, fail: fail };
+    })();
+  </script>
+  <script nomodule>
+    if (window.flipoffLoader) {
+      window.flipoffLoader.fail(
+        'Browser not supported',
+        'This browser is too old to run FlipOff. Please update Android System WebView or Chrome on this device.',
+        { onRetry: function () { window.location.reload(); } }
+      );
+    }
+  </script>
   <script src="runtime/config.js"></script>
   <script type="module" src="js/main.js"></script>
 </body>
