@@ -204,15 +204,18 @@ An original animated homage to Maarten Baas's Schiphol clock: a painter in blue
 overalls works behind frosted glass. Every minute he wipes the old minute hand
 away with a cloth in one hand and paints the new one with a brush in the other;
 on the hour he also replaces the hour hand. The strokes are hand-painted rather
-than ruled, with uneven edges, varying pressure, dry-brush gaps and wipe smears.
+than ruled: each hand takes one to three thick brush passes, leaving uneven
+edges, varying pressure, dry-brush gaps, wipe smears and stray bristles. Once
+painted it stays however it landed.
 
-After each drawing he takes a break before the next minute, working through
-several short routines in a shuffled daily order: stepping aside and staring at
+After each drawing he takes a break before the next minute, doing a random one
+to four short routines in a shuffled daily order: stepping aside and staring at
 the clock, sitting on a stool and standing up again, ducking out of sight and
-returning, stretching, pacing back and forth, scratching his head, or tripping
-and recovering. Each routine ends with him back in his ready pose before the
-next hand change. The painted hands always follow the current time, with the
-hour hand redrawn at each hour like the installation.
+returning, stretching, pacing back and forth, scratching his head, tripping and
+recovering, yawning, waving, shrugging, dusting himself off, or checking his
+wrist. Each routine ends with him back in his ready pose before the next hand
+change. The painted hands always follow the current time, with the hour hand
+redrawn at each hour like the installation.
 
 The mode is entirely procedural Canvas artwork — no video or external assets.
 It uses local time by default; set `realTime.timeZone` in `runtime/config.js` to

@@ -17,8 +17,12 @@ const POLE_X = 0.45;
 const POLE_Y = 0.9;
 
 const TICK_MINUTES = Array.from({ length: 60 }, (_, index) => index);
-const IDLE_MOVES = ['stare', 'sit', 'hide', 'stretch', 'scratch', 'pace', 'trip'];
-const MAX_BEATS_PER_MINUTE = 5;
+const IDLE_MOVES = [
+  'stare', 'sit', 'hide', 'stretch', 'scratch', 'pace', 'trip',
+  'yawn', 'wave', 'shrug', 'dust', 'watch'
+];
+const MIN_BEATS_PER_MINUTE = 1;
+const MAX_BEATS_PER_MINUTE = 4;
 const READY_BEFORE_BOUNDARY = 4.4;
 
 function clamp(value, min, max) {
@@ -479,6 +483,66 @@ export class ClockScene {
     return pose;
   }
 
+  _yawnPose(side) {
+    const pose = this._readyPose();
+    const shiftX = side * 0.04;
+    pose.shiftX = shiftX;
+    pose.drop = -0.015;
+    pose.headTilt = side * 0.07;
+    pose.left = { x: shiftX - 0.27, y: -0.04 };
+    pose.right = { x: shiftX + 0.02, y: -0.155 };
+    pose.leftTool = 0;
+    pose.rightTool = 0;
+    return pose;
+  }
+
+  _wavePose(side) {
+    const pose = this._readyPose();
+    const shiftX = side * 0.06;
+    pose.shiftX = shiftX;
+    pose.headTilt = -side * 0.04;
+    pose.left = { x: shiftX - 0.18, y: 0.56 };
+    pose.right = { x: shiftX + 0.20, y: -0.28 };
+    pose.leftTool = 0;
+    pose.rightTool = 0;
+    return pose;
+  }
+
+  _shrugPose() {
+    const pose = this._readyPose();
+    pose.drop = -0.02;
+    pose.left = { x: -0.34, y: 0.12 };
+    pose.right = { x: 0.34, y: 0.12 };
+    pose.leftTool = 0;
+    pose.rightTool = 0;
+    return pose;
+  }
+
+  _dustPose(side) {
+    const pose = this._readyPose();
+    const shiftX = side * 0.03;
+    pose.shiftX = shiftX;
+    pose.headTilt = 0.10;
+    pose.drop = 0.005;
+    pose.left = { x: shiftX - 0.085, y: 0.10 };
+    pose.right = { x: shiftX + 0.09, y: 0.27 };
+    pose.leftTool = 0;
+    pose.rightTool = 0;
+    return pose;
+  }
+
+  _watchPose(side) {
+    const pose = this._readyPose();
+    const shiftX = side * 0.03;
+    pose.shiftX = shiftX;
+    pose.headTilt = side * 0.10;
+    pose.left = { x: shiftX - 0.055, y: 0.0 };
+    pose.right = { x: shiftX + 0.055, y: 0.07 };
+    pose.leftTool = 0;
+    pose.rightTool = 0;
+    return pose;
+  }
+
   _buildMinutePlan(clockTime) {
     const work = this._buildWork(clockTime);
     const idle = this._buildIdle(clockTime, work.duration);
@@ -490,8 +554,9 @@ export class ClockScene {
       `${clockTime.dayKey ?? 0}:${clockTime.hour}:${clockTime.minute}`
     );
     const rng = createRng(seed);
-    const order = shuffle(IDLE_MOVES, rng);
-    const readyBy = 60 - READY_BEFORE_BOUNDARY;
+    const count = MIN_BEATS_PER_MINUTE
+      + Math.floor(rng() * (MAX_BEATS_PER_MINUTE - MIN_BEATS_PER_MINUTE + 1));
+    const order = shuffle(IDLE_MOVES, rng).slice(0, count);
     const beats = [];
     let state = {
       segments: [],
@@ -500,17 +565,14 @@ export class ClockScene {
     };
 
     for (const type of order) {
-      if (beats.length >= MAX_BEATS_PER_MINUTE) break;
-      const trial = this._makeBeatBuilder(state.segments, state.cursor, state.current);
-      this._buildBeat(trial, type, rng);
-      if (trial.cursor <= readyBy + 0.0001) {
-        state = {
-          segments: trial.segments,
-          cursor: trial.cursor,
-          current: trial.current
-        };
-        beats.push(type);
-      }
+      const builder = this._makeBeatBuilder(state.segments, state.cursor, state.current);
+      this._buildBeat(builder, type, rng);
+      state = {
+        segments: builder.segments,
+        cursor: builder.cursor,
+        current: builder.current
+      };
+      beats.push(type);
     }
 
     return { segments: state.segments, beats };
@@ -583,13 +645,13 @@ export class ClockScene {
   }
 
   _buildBeat(builder, type, rng) {
-    builder.hold(0.22 + rng() * 0.35);
+    builder.hold(0.2 + rng() * 0.25);
 
     if (type === 'sit') {
       const side = rng() > 0.5 ? 1 : -1;
-      const enter = 1.5 + rng() * 0.25;
-      const hold = 5.0 + rng() * 5.0;
-      const exit = 1.5 + rng() * 0.25;
+      const enter = 1.35 + rng() * 0.2;
+      const hold = 3.0 + rng() * 1.4;
+      const exit = 1.35 + rng() * 0.2;
       const target = this._sitPose();
       target.shiftX = side * 0.015;
       builder.move(enter, target, 'sit');
@@ -600,9 +662,9 @@ export class ClockScene {
 
     if (type === 'hide') {
       const side = rng() > 0.5 ? 1 : -1;
-      const enter = 1.0 + rng() * 0.2;
-      const hold = 5.0 + rng() * 4.5;
-      const exit = 1.0 + rng() * 0.2;
+      const enter = 0.95 + rng() * 0.15;
+      const hold = 3.0 + rng() * 1.5;
+      const exit = 0.95 + rng() * 0.15;
       builder.move(enter, this._hidePose(side), 'hide');
       builder.hold(hold);
       builder.move(exit, this._readyPose(), 'hide');
@@ -611,9 +673,9 @@ export class ClockScene {
 
     if (type === 'stretch') {
       const side = rng() > 0.5 ? 1 : -1;
-      const enter = 1.1 + rng() * 0.15;
-      const hold = 1.6 + rng() * 1.1;
-      const exit = 1.05 + rng() * 0.15;
+      const enter = 1.0 + rng() * 0.15;
+      const hold = 1.3 + rng() * 0.6;
+      const exit = 0.95 + rng() * 0.15;
       builder.move(enter, this._stretchPose(side), 'stretch');
       builder.hold(hold);
       builder.move(exit, this._readyPose(), 'stretch');
@@ -623,9 +685,9 @@ export class ClockScene {
     if (type === 'scratch') {
       const side = rng() > 0.5 ? 1 : -1;
       const pose = this._scratchPose(side);
-      const enter = 0.85 + rng() * 0.15;
-      const duration = 2.4 + rng() * 0.9;
-      const exit = 0.9 + rng() * 0.15;
+      const enter = 0.8 + rng() * 0.15;
+      const duration = 2.0 + rng() * 0.6;
+      const exit = 0.85 + rng() * 0.1;
       builder.move(enter, pose, 'scratch');
       builder.action(
         duration,
@@ -633,7 +695,7 @@ export class ClockScene {
         (t, start, end) => this._scratchSample(t, start, end, pose),
         pose
       );
-      builder.hold(0.25 + rng() * 0.2);
+      builder.hold(0.2 + rng() * 0.15);
       builder.move(exit, this._readyPose(), 'scratch');
       return;
     }
@@ -648,14 +710,126 @@ export class ClockScene {
       return;
     }
 
-    // Stare: step to one side with his hands on his hips and watch the clock.
     const side = rng() > 0.5 ? 1 : -1;
-    const enter = 1.2 + rng() * 0.35;
-    const hold = 4.8 + rng() * 3.8;
-    const exit = 1.1 + rng() * 0.3;
+
+    if (type === 'yawn') {
+      const pose = this._yawnPose(side);
+      builder.move(0.85 + rng() * 0.15, pose, 'yawn');
+      builder.action(
+        1.6 + rng() * 0.5,
+        'yawn',
+        (t, start, end) => this._fidgetSample(t, start, end, pose, (p, elapsed, env, base) => {
+          const omega = Math.PI * 2 * 1.2;
+          p.right.y = base.right.y + Math.sin(elapsed * omega) * 0.012 * env;
+          p.right.x = base.right.x + Math.cos(elapsed * omega * 0.5) * 0.006 * env;
+          p.headTilt = base.headTilt + Math.sin(elapsed * omega * 0.5) * 0.035 * env;
+          p.left.y = base.left.y - Math.sin(elapsed * omega * 0.5) * 0.02 * env;
+        }),
+        pose
+      );
+      builder.hold(0.2 + rng() * 0.1);
+      builder.move(0.85 + rng() * 0.1, this._readyPose(), 'yawn');
+      return;
+    }
+
+    if (type === 'wave') {
+      const pose = this._wavePose(side);
+      builder.move(0.8 + rng() * 0.15, pose, 'wave');
+      builder.action(
+        1.7 + rng() * 0.5,
+        'wave',
+        (t, start, end) => this._fidgetSample(t, start, end, pose, (p, elapsed, env, base) => {
+          const omega = Math.PI * 2 * 1.9;
+          p.right.x = base.right.x + Math.sin(elapsed * omega) * 0.06 * env;
+          p.right.y = base.right.y + Math.cos(elapsed * omega) * 0.014 * env;
+          p.headTilt = base.headTilt + Math.sin(elapsed * omega * 0.5) * 0.025 * env;
+        }),
+        pose
+      );
+      builder.hold(0.2 + rng() * 0.1);
+      builder.move(0.85 + rng() * 0.1, this._readyPose(), 'wave');
+      return;
+    }
+
+    if (type === 'shrug') {
+      const pose = this._shrugPose();
+      builder.move(0.85 + rng() * 0.1, pose, 'shrug');
+      builder.action(
+        1.2 + rng() * 0.4,
+        'shrug',
+        (t, start, end) => this._fidgetSample(t, start, end, pose, (p, elapsed, env, base) => {
+          const omega = Math.PI * 2 * 1.5;
+          const lift = Math.abs(Math.sin(elapsed * omega));
+          p.left.y = base.left.y - lift * 0.03 * env;
+          p.right.y = base.right.y - lift * 0.03 * env;
+          p.left.x = base.left.x - Math.sin(elapsed * omega) * 0.02 * env;
+          p.right.x = base.right.x + Math.sin(elapsed * omega) * 0.02 * env;
+          p.headTilt = base.headTilt + Math.sin(elapsed * omega * 0.5) * 0.07 * env;
+          p.drop = base.drop - lift * 0.015 * env;
+        }),
+        pose
+      );
+      builder.hold(0.15 + rng() * 0.1);
+      builder.move(0.8 + rng() * 0.1, this._readyPose(), 'shrug');
+      return;
+    }
+
+    if (type === 'dust') {
+      const pose = this._dustPose(side);
+      builder.move(0.85 + rng() * 0.1, pose, 'dust');
+      builder.action(
+        1.7 + rng() * 0.5,
+        'dust',
+        (t, start, end) => this._fidgetSample(t, start, end, pose, (p, elapsed, env, base) => {
+          const omega = Math.PI * 2 * 2.3;
+          p.left.x = base.left.x + Math.sin(elapsed * omega) * 0.03 * env;
+          p.left.y = base.left.y + Math.abs(Math.sin(elapsed * omega * 0.5)) * 0.04 * env;
+          p.right.x = base.right.x - Math.sin(elapsed * omega) * 0.028 * env;
+          p.right.y = base.right.y + Math.cos(elapsed * omega * 0.5) * 0.04 * env;
+          p.headTilt = base.headTilt + Math.sin(elapsed * omega * 0.4) * 0.025 * env;
+        }),
+        pose
+      );
+      builder.hold(0.2 + rng() * 0.1);
+      builder.move(0.85 + rng() * 0.1, this._readyPose(), 'dust');
+      return;
+    }
+
+    if (type === 'watch') {
+      const pose = this._watchPose(side);
+      builder.move(0.8 + rng() * 0.15, pose, 'watch');
+      builder.action(
+        1.6 + rng() * 0.5,
+        'watch',
+        (t, start, end) => this._fidgetSample(t, start, end, pose, (p, elapsed, env, base) => {
+          const omega = Math.PI * 2 * 2.1;
+          const tap = Math.abs(Math.sin(elapsed * omega));
+          p.right.x = base.right.x - tap * 0.018 * env;
+          p.right.y = base.right.y - tap * 0.022 * env;
+          p.headTilt = base.headTilt + Math.sin(elapsed * omega * 0.5) * 0.025 * env;
+        }),
+        pose
+      );
+      builder.hold(0.2 + rng() * 0.1);
+      builder.move(0.8 + rng() * 0.1, this._readyPose(), 'watch');
+      return;
+    }
+
+    // Stare: step to one side with his hands on his hips and watch the clock.
+    const enter = 1.1 + rng() * 0.2;
+    const hold = 3.0 + rng() * 1.5;
+    const exit = 0.95 + rng() * 0.15;
     builder.move(enter, this._starePose(side), 'stare');
     builder.hold(hold);
     builder.move(exit, this._readyPose(), 'stare');
+  }
+
+  _fidgetSample(t, start, end, basePose, edit) {
+    const pose = this._copyPose(basePose);
+    const progress = clamp((t - start) / (end - start), 0, 1);
+    const envelope = Math.sin(Math.PI * progress);
+    edit(pose, t - start, envelope, basePose);
+    return pose;
   }
 
   _scratchSample(t, start, end, basePose) {
@@ -708,27 +882,27 @@ export class ClockScene {
 
   _beatPace(builder, rng) {
     const side = rng() > 0.5 ? 1 : -1;
-    const laps = 2 + (rng() > 0.5 ? 1 : 0);
-    const halfPass = 0.76 + rng() * 0.12;
-    const fullPass = 1.45 + rng() * 0.2;
+    const laps = 1 + (rng() > 0.45 ? 1 : 0);
+    const halfPass = 0.72 + rng() * 0.1;
+    const fullPass = 1.35 + rng() * 0.15;
 
-    builder.move(0.55, this._walkPose(0), 'pace');
+    builder.move(0.5, this._walkPose(0), 'pace');
     let x = 0;
     let target = side * 0.27;
     this._addPaceSegment(builder, x, target, 1, halfPass);
-    builder.hold(0.14 + rng() * 0.08);
+    builder.hold(0.12 + rng() * 0.06);
     x = target;
 
     for (let lap = 0; lap < laps; lap++) {
       target = -x;
       this._addPaceSegment(builder, x, target, 2, fullPass);
-      builder.hold(0.14 + rng() * 0.08);
+      builder.hold(0.12 + rng() * 0.06);
       x = target;
     }
 
     this._addPaceSegment(builder, x, 0, 1, halfPass);
     builder.hold(0.1);
-    builder.move(0.65, this._readyPose(), 'pace');
+    builder.move(0.6, this._readyPose(), 'pace');
   }
 
   _beatTrip(builder, rng) {
@@ -758,7 +932,7 @@ export class ClockScene {
     down.leftTool = 0;
     down.rightTool = 0;
     builder.move(0.32, down, 'trip', easeOutCubic);
-    builder.hold(0.65 + rng() * 0.25);
+    builder.hold(0.55 + rng() * 0.2);
 
     const kneel = this._readyPose();
     kneel.shiftX = side * 0.22;
@@ -770,7 +944,7 @@ export class ClockScene {
     kneel.right = { x: side * 0.22 + 0.20, y: 0.62 };
     kneel.leftTool = 0;
     kneel.rightTool = 0;
-    builder.move(0.55, kneel, 'trip');
+    builder.move(0.5, kneel, 'trip');
 
     const recover = this._readyPose();
     recover.shiftX = side * 0.15;
@@ -779,9 +953,9 @@ export class ClockScene {
     recover.right = { x: side * 0.15 + 0.185, y: 0.56 };
     recover.leftTool = 0;
     recover.rightTool = 0;
-    builder.move(0.65, recover, 'trip');
-    builder.hold(0.35);
-    builder.move(0.8, this._readyPose(), 'trip');
+    builder.move(0.6, recover, 'trip');
+    builder.hold(0.3);
+    builder.move(0.75, this._readyPose(), 'trip');
   }
 
   _idleActorAt(idle, t) {
@@ -860,7 +1034,6 @@ export class ClockScene {
     });
 
     let hourWipe = null;
-    let hourPaint = null;
 
     if (hourChanged) {
       const reachHour = add('erase', 0.85, {
@@ -892,72 +1065,81 @@ export class ClockScene {
       });
     }
 
-    // Drawing arm (right hand, brush).
-    let minutePaint;
+    // Drawing arm (right hand, brush). Each hand takes between one and three
+    // brush passes; the hand that is painted stays exactly how it was laid
+    // down, including any stray bristles.
+    const minutePaintPasses = [];
+    const hourPaintPasses = [];
+
+    const paintPassesAt = (kind, key, angle, length, passList) => {
+      let point = pointOnRay(angle, 0.04);
+      const passCount = this.painter.passCount(kind, key);
+      for (let i = 0; i < passCount; i++) {
+        if (i > 0) {
+          const lift = add('draw', 0.32, {
+            type: 'lift',
+            hand: kind,
+            from: copyPoint(point),
+            to: pointOnRay(angle, 0.04),
+            ease: easeInOutCubic
+          });
+          point = lift.to;
+        }
+        const speedHash = hashString(`${kind}:${key}:pass:${i}`);
+        const passDuration = 1.0 + (speedHash % 46) / 100;
+        const paint = add('draw', passDuration, {
+          type: 'paint',
+          hand: kind,
+          pass: i,
+          angle,
+          from: copyPoint(point),
+          to: pointOnRay(angle, length),
+          ease: easeInOutSine
+        });
+        passList.push({ t0: paint.t0, t1: paint.t1, pass: i });
+        point = paint.to;
+      }
+      return point;
+    };
+
+    hold('draw', Math.max(0, cursors.erase - 0.45));
+
+    const reachMinute = add('draw', 0.5, {
+      type: 'reach',
+      from: copyPoint(READY_RIGHT),
+      to: pointOnRay(angles.minute, 0.04),
+      ease: easeInOutCubic
+    });
+    let lastPoint = paintPassesAt(
+      'minute',
+      keys.minute,
+      angles.minute,
+      MINUTE_LENGTH,
+      minutePaintPasses
+    );
+
     if (hourChanged) {
-      hold('draw', 5.8);
-
-      const reachMinute = add('draw', 0.9, {
+      add('draw', 0.5, {
         type: 'reach',
-        from: copyPoint(READY_RIGHT),
-        to: pointOnRay(angles.minute, 0.04),
+        from: copyPoint(lastPoint),
+        to: pointOnRay(angles.hour, 0.04),
         ease: easeInOutCubic
       });
-      minutePaint = add('draw', 2.2, {
-        type: 'paint',
-        hand: 'minute',
-        angle: angles.minute,
-        from: copyPoint(reachMinute.to),
-        to: pointOnRay(angles.minute, MINUTE_LENGTH),
-        ease: easeInOutSine
-      });
-
-      const reachHour = add('draw', 0.85, {
-        type: 'reach',
-        from: copyPoint(minutePaint.to),
-        to: pointOnRay(angles.hour, 0.035),
-        ease: easeInOutCubic
-      });
-      hourPaint = add('draw', 1.6, {
-        type: 'paint',
-        hand: 'hour',
-        angle: angles.hour,
-        from: copyPoint(reachHour.to),
-        to: pointOnRay(angles.hour, HOUR_LENGTH),
-        ease: easeInOutSine
-      });
-
-      add('draw', 1.0, {
-        type: 'return',
-        from: copyPoint(hourPaint.to),
-        to: copyPoint(READY_RIGHT),
-        ease: easeInOutCubic
-      });
-    } else {
-      hold('draw', 3.4);
-
-      const reachMinute = add('draw', 1.0, {
-        type: 'reach',
-        from: copyPoint(READY_RIGHT),
-        to: pointOnRay(angles.minute, 0.04),
-        ease: easeInOutCubic
-      });
-      minutePaint = add('draw', 2.2, {
-        type: 'paint',
-        hand: 'minute',
-        angle: angles.minute,
-        from: copyPoint(reachMinute.to),
-        to: pointOnRay(angles.minute, MINUTE_LENGTH),
-        ease: easeInOutSine
-      });
-
-      add('draw', 1.1, {
-        type: 'return',
-        from: copyPoint(minutePaint.to),
-        to: copyPoint(READY_RIGHT),
-        ease: easeInOutCubic
-      });
+      lastPoint = paintPassesAt(
+        'hour',
+        keys.hour,
+        angles.hour,
+        HOUR_LENGTH,
+        hourPaintPasses
+      );
     }
+
+    add('draw', 0.9, {
+      type: 'return',
+      from: copyPoint(lastPoint),
+      to: copyPoint(READY_RIGHT),
+      ease: easeInOutCubic
+    });
 
     const duration = cursors.draw;
     hold('erase', duration - cursors.erase);
@@ -971,8 +1153,8 @@ export class ClockScene {
       drawTrack,
       minuteWipe,
       hourWipe,
-      minutePaint,
-      hourPaint
+      minutePaintPasses,
+      hourPaintPasses
     };
   }
 
@@ -1043,24 +1225,40 @@ export class ClockScene {
         hands.push({ kind, key, angle, mode: 'erase', radius: eraseRadius });
       }
     };
-    const pushNew = (kind, key, angle, paint) => {
-      if (!paint) return;
-      if (t >= paint.t1) {
+    const pushNew = (kind, key, angle, passes) => {
+      if (!passes || !passes.length) return;
+      const last = passes[passes.length - 1];
+      if (t >= last.t1) {
         hands.push({ kind, key, angle, mode: 'full' });
-      } else if (t >= paint.t0 && drawRadius > 0.006) {
-        hands.push({ kind, key, angle, mode: 'paint', radius: drawRadius });
+        return;
+      }
+
+      for (let i = 0; i < passes.length; i++) {
+        const pass = passes[i];
+        if (t < pass.t0) {
+          if (i > 0) hands.push({ kind, key, angle, mode: 'partial', count: i });
+          return;
+        }
+        if (t < pass.t1) {
+          if (drawRadius > 0.006) {
+            hands.push({ kind, key, angle, mode: 'paint', pass: i, front: drawRadius });
+          } else if (i > 0) {
+            hands.push({ kind, key, angle, mode: 'partial', count: i });
+          }
+          return;
+        }
       }
     };
 
     if (hourChanged) {
       pushOld('hour', keys.oldHour, angles.oldHour, HOUR_LENGTH, work.hourWipe);
-      pushNew('hour', keys.hour, angles.hour, work.hourPaint);
+      pushNew('hour', keys.hour, angles.hour, work.hourPaintPasses);
     } else {
       hands.push({ kind: 'hour', key: keys.hour, angle: angles.hour, mode: 'full' });
     }
 
     pushOld('minute', keys.oldMinute, angles.oldMinute, MINUTE_LENGTH, work.minuteWipe);
-    pushNew('minute', keys.minute, angles.minute, work.minutePaint);
+    pushNew('minute', keys.minute, angles.minute, work.minutePaintPasses);
 
     return { actor, working: true, hands };
   }
