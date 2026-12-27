@@ -1,10 +1,10 @@
-import { SoundEngine } from './core/SoundEngine.js';
-import { ModeManager } from './core/ModeManager.js';
-import { KeyboardController } from './core/KeyboardController.js';
-import { SwipeController } from './core/SwipeController.js';
-import { ShortcutsUI } from './core/ShortcutsUI.js';
-import { installViewportHeightFallback } from './core/viewport.js';
-import { MODES } from './modes/index.js';
+import { SoundEngine } from './core/SoundEngine.js?v=20261226a';
+import { ModeManager } from './core/ModeManager.js?v=20261226a';
+import { KeyboardController } from './core/KeyboardController.js?v=20261226a';
+import { SwipeController } from './core/SwipeController.js?v=20261226a';
+import { ShortcutsUI } from './core/ShortcutsUI.js?v=20261226a';
+import { installViewportHeightFallback } from './core/viewport.js?v=20261226a';
+import { MODES } from './modes/index.js?v=20261226a';
 
 installViewportHeightFallback();
 

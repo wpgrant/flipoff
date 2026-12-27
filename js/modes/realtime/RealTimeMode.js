@@ -1,6 +1,6 @@
-import { Mode } from '../Mode.js';
-import { getRuntimeConfig } from '../../core/runtime.js';
-import { ClockScene } from './ClockScene.js';
+import { Mode } from '../Mode.js?v=20261226a';
+import { getRuntimeConfig } from '../../core/runtime.js?v=20261226a';
+import { ClockScene } from './ClockScene.js?v=20261226a';
 import {
   MINUTE_MS,
   formatClockLabel,
@@ -8,7 +8,7 @@ import {
   minuteKey,
   msUntilNextMinute,
   normalizeTimeZone
-} from './clockTime.js';
+} from './clockTime.js?v=20261226a';
 
 export class RealTimeMode extends Mode {
   static id = 'realtime';

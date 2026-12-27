@@ -1,6 +1,6 @@
-import { Mode } from '../Mode.js';
-import { showToast } from '../../core/toast.js';
-import { getRuntimeConfig } from '../../core/runtime.js';
+import { Mode } from '../Mode.js?v=20261226a';
+import { showToast } from '../../core/toast.js?v=20261226a';
+import { getRuntimeConfig } from '../../core/runtime.js?v=20261226a';
 import {
   addDays,
   buildSeries,
@@ -8,7 +8,7 @@ import {
   daysBetween,
   loadWeightSeries,
   startOfDay
-} from './weightData.js';
+} from './weightData.js?v=20261226a';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const STORAGE_KEY = 'flipoff.weight.style';

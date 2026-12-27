@@ -1,4 +1,4 @@
-import { getRuntimeConfig } from './runtime.js';
+import { getRuntimeConfig } from './runtime.js?v=20261226a';
 
 const STORAGE_KEY = 'flipoff.mode';
 

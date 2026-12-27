@@ -1,4 +1,4 @@
-import { FLAP_AUDIO_BASE64 } from './flapAudio.js';
+import { FLAP_AUDIO_BASE64 } from './flapAudio.js?v=20261226a';
 
 export class SoundEngine {
   constructor() {

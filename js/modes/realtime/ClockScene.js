@@ -2,7 +2,7 @@ import {
   HandPainter,
   MINUTE_LENGTH,
   HOUR_LENGTH
-} from './paintedHands.js';
+} from './paintedHands.js?v=20261226a';
 
 const TAU = Math.PI * 2;
 const DEG = Math.PI / 180;

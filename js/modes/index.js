@@ -18,8 +18,10 @@ function loadCss(href) {
   return cssPromises.get(href);
 }
 
+const ASSET_VERSION = '20261226a';
+
 function modeCss(file) {
-  return new URL(`../../css/modes/${file}`, import.meta.url).href;
+  return `${new URL(`../../css/modes/${file}`, import.meta.url).href}?v=${ASSET_VERSION}`;
 }
 
 async function loadMode({ css, module, exportName }) {
@@ -39,7 +41,7 @@ export const MODES = [
     label: 'Flipboard',
     description: 'Classic quotes rotating on a split-flap board',
     load: () => loadMode({
-      module: () => import('./flipboard/FlipboardMode.js'),
+      module: () => import('./flipboard/FlipboardMode.js?v=20261226a'),
       exportName: 'FlipboardMode'
     })
   },
@@ -49,7 +51,7 @@ export const MODES = [
     description: 'A dictionary-style word for today',
     load: () => loadMode({
       css: 'wordoftheday.css',
-      module: () => import('./wordoftheday/WordOfTheDayMode.js'),
+      module: () => import('./wordoftheday/WordOfTheDayMode.js?v=20261226a'),
       exportName: 'WordOfTheDayMode'
     })
   },
@@ -59,7 +61,7 @@ export const MODES = [
     description: 'Current weight trend from Home Assistant',
     load: () => loadMode({
       css: 'weight.css',
-      module: () => import('./weight/WeightMode.js'),
+      module: () => import('./weight/WeightMode.js?v=20261226a'),
       exportName: 'WeightMode'
     })
   },
@@ -69,7 +71,7 @@ export const MODES = [
     description: 'A painter behind frosted glass keeps the clock',
     load: () => loadMode({
       css: 'realtime.css',
-      module: () => import('./realtime/RealTimeMode.js'),
+      module: () => import('./realtime/RealTimeMode.js?v=20261226a'),
       exportName: 'RealTimeMode'
     })
   }
