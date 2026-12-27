@@ -14,7 +14,6 @@ const SIT_TORSO_DROP = 0.12;
 const READY_LEFT = { x: -0.185, y: 0.56 };
 const READY_RIGHT = { x: 0.185, y: 0.56 };
 const POLE_X = 0.45;
-const POLE_Y = 0.9;
 
 const TICK_MINUTES = Array.from({ length: 60 }, (_, index) => index);
 const IDLE_MOVES = [
@@ -1444,30 +1443,32 @@ export class ClockScene {
     ctx.drawImage(this._grain, -1, -1, 2, 2);
     this._drawTicks(ctx);
     this._drawHands(ctx, frame);
+    ctx.restore();
 
-    // Working hands and tools are in front of the painted hands.
+    // Working hands and tools sit in front of the paint, but stay blurred like
+    // the rest of the performer behind the frosted glass.
     if (armsInFront) {
       ctx.save();
-      ctx.globalAlpha = 0.86;
+      ctx.globalAlpha = 0.83;
+      ctx.filter = `blur(${Math.max(1.6, R * 0.016)}px)`;
       ctx.drawImage(
         this._arm.canvas,
-        -OVERSCAN,
-        -OVERSCAN,
-        OVERSCAN * 2,
-        OVERSCAN * 2
+        cx - R * OVERSCAN,
+        cy - R * OVERSCAN,
+        R * 2 * OVERSCAN,
+        R * 2 * OVERSCAN
       );
       ctx.restore();
     }
 
     // Vignette and inner rim shadow on the glass.
-    const edge = ctx.createRadialGradient(0, 0, 0.70, 0, 0, 1.02);
+    const edge = ctx.createRadialGradient(cx, cy, R * 0.70, cx, cy, R * 1.02);
     edge.addColorStop(0, 'rgba(32, 36, 44, 0)');
     edge.addColorStop(0.88, 'rgba(32, 36, 44, 0.08)');
     edge.addColorStop(1, 'rgba(20, 24, 30, 0.30)');
     ctx.fillStyle = edge;
-    ctx.fillRect(-1.05, -1.05, 2.1, 2.1);
+    ctx.fillRect(cx - R * 1.05, cy - R * 1.05, R * 2.1, R * 2.1);
 
-    ctx.restore();
     ctx.restore();
 
     this._drawBezel(ctx);
@@ -1846,15 +1847,16 @@ export class ClockScene {
   }
 
   _drawArm(ctx, shoulder, target, poleX, tool, toolAlpha, wobble) {
-    const l1 = 0.33;
-    const l2 = 0.36;
+    const side = poleX > 0 ? 1 : -1;
+    const l1 = 0.32;
+    const l2 = 0.33;
     const dx = target.x - shoulder.x;
     const dy = target.y - shoulder.y;
-    const distance = Math.max(0.03, Math.hypot(dx, dy));
-    const reach = Math.min(distance, l1 + l2 - 0.004);
+    const rawDistance = Math.max(0.001, Math.hypot(dx, dy));
+    const distance = clamp(rawDistance, 0.17, l1 + l2 - 0.004);
     const wrist = {
-      x: shoulder.x + (dx / distance) * reach,
-      y: shoulder.y + (dy / distance) * reach
+      x: shoulder.x + (dx / rawDistance) * distance,
+      y: shoulder.y + (dy / rawDistance) * distance
     };
 
     const baseAngle = Math.atan2(dy, dx);
@@ -1864,7 +1866,15 @@ export class ClockScene {
       1
     );
     const bend = Math.acos(cosBend);
-    const score = (angle) => Math.cos(angle) * poleX + Math.sin(angle) * POLE_Y;
+
+    // Preferred elbow side varies smoothly with hand height: elbows hang
+    // outward when the hand is low, and lift outward when the hand goes up.
+    const height = clamp((shoulder.y - target.y + 0.03) / 0.22, 0, 1);
+    const smoothHeight = height * height * (3 - 2 * height);
+    const belowAngle = side > 0 ? 65 * DEG : 115 * DEG;
+    const aboveAngle = side > 0 ? -30 * DEG : 210 * DEG;
+    const preferredAngle = lerp(belowAngle, aboveAngle, smoothHeight);
+    const score = (angle) => Math.cos(angle - preferredAngle);
     const elbowAngle = score(baseAngle - bend) >= score(baseAngle + bend)
       ? baseAngle - bend
       : baseAngle + bend;
@@ -1885,15 +1895,43 @@ export class ClockScene {
     const sleeve = '#3a5f9d';
     const clothColor = '#d3b34a';
 
-    strokeSegment(ctx, shoulder, elbow, 0.06, armSkin);
-    strokeSegment(ctx, elbow, wrist, 0.05, armShade);
-    strokeSegment(
-      ctx,
-      shoulder,
-      { x: lerp(shoulder.x, elbow.x, 0.36), y: lerp(shoulder.y, elbow.y, 0.36) },
-      0.079,
-      sleeve
+    // Smooth curve through shoulder, elbow and wrist.
+    const control = {
+      x: 2 * elbow.x - 0.5 * (shoulder.x + wrist.x),
+      y: 2 * elbow.y - 0.5 * (shoulder.y + wrist.y)
+    };
+    const limbWidth = (t) => (
+      t < 0.5
+        ? lerp(0.064, 0.058, t / 0.5)
+        : lerp(0.058, 0.047, (t - 0.5) / 0.5)
     );
+    const armPoints = this._curvePoints(shoulder, control, wrist, 0, 1, 14, limbWidth);
+    this._drawTube(ctx, armPoints, armSkin);
+
+    // Slightly darker forearm blend for depth.
+    const forearmPoints = this._curvePoints(
+      shoulder, control, wrist, 0.52, 1, 9,
+      (t) => lerp(0.053, 0.046, (t - 0.52) / 0.48)
+    );
+    ctx.save();
+    ctx.globalAlpha *= 0.35;
+    this._drawTube(ctx, forearmPoints, armShade);
+    ctx.restore();
+
+    // Curved sleeve cap with a soft cuff.
+    const sleevePoints = this._curvePoints(
+      shoulder, control, wrist, 0, 0.38, 8,
+      (t) => lerp(0.082, 0.069, t / 0.38)
+    );
+    this._drawTube(ctx, sleevePoints, sleeve);
+    const cuff = sleevePoints[sleevePoints.length - 1];
+    ctx.strokeStyle = 'rgba(20, 42, 86, 0.28)';
+    ctx.lineWidth = 0.012;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cuff.x - cuff.nx * 0.034, cuff.y - cuff.ny * 0.034);
+    ctx.lineTo(cuff.x + cuff.nx * 0.034, cuff.y + cuff.ny * 0.034);
+    ctx.stroke();
 
     const alpha = clamp(toolAlpha, 0, 1);
 
@@ -1947,10 +1985,67 @@ export class ClockScene {
       ctx.restore();
     }
 
+    // Rounded hand, oriented along the forearm.
+    ctx.save();
+    ctx.translate(grip.x, grip.y);
+    ctx.rotate(forearmAngle);
     ctx.fillStyle = armSkin;
     ctx.beginPath();
-    ctx.arc(grip.x, grip.y, 0.034, 0, TAU);
+    ctx.ellipse(0, 0, 0.042, 0.034, 0, 0, TAU);
     ctx.fill();
+    ctx.restore();
+  }
+
+  _curvePoints(start, control, end, t0, t1, steps, widthFn) {
+    const points = [];
+    for (let i = 0; i <= steps; i++) {
+      const local = i / steps;
+      const t = lerp(t0, t1, local);
+      const u = 1 - t;
+      points.push({
+        x: u * u * start.x + 2 * u * t * control.x + t * t * end.x,
+        y: u * u * start.y + 2 * u * t * control.y + t * t * end.y,
+        r: widthFn(t) / 2
+      });
+    }
+
+    for (let i = 0; i < points.length; i++) {
+      const prev = points[Math.max(0, i - 1)];
+      const next = points[Math.min(points.length - 1, i + 1)];
+      let tx = next.x - prev.x;
+      let ty = next.y - prev.y;
+      const length = Math.hypot(tx, ty) || 1;
+      tx /= length;
+      ty /= length;
+      points[i].nx = -ty;
+      points[i].ny = tx;
+    }
+    return points;
+  }
+
+  _drawTube(ctx, points, color) {
+    const left = points.map((p) => ({
+      x: p.x + p.nx * p.r,
+      y: p.y + p.ny * p.r
+    }));
+    const right = points.map((p) => ({
+      x: p.x - p.nx * p.r,
+      y: p.y - p.ny * p.r
+    }));
+
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(left[0].x, left[0].y);
+    for (let i = 1; i < left.length; i++) ctx.lineTo(left[i].x, left[i].y);
+    for (let i = right.length - 1; i >= 0; i--) ctx.lineTo(right[i].x, right[i].y);
+    ctx.closePath();
+    ctx.fill();
+
+    for (const end of [points[0], points[points.length - 1]]) {
+      ctx.beginPath();
+      ctx.arc(end.x, end.y, end.r, 0, TAU);
+      ctx.fill();
+    }
   }
 
   _drawTicks(ctx) {
