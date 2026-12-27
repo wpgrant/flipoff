@@ -10,9 +10,21 @@
 }
 
 .rt-canvas {
+  position: absolute;
   display: block;
+}
+
+.rt-canvas-static {
+  inset: 0;
   width: 100%;
   height: 100%;
+}
+
+.rt-canvas-dynamic {
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
 }
 
 @keyframes rt-enter {

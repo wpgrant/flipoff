@@ -8,7 +8,9 @@ const TAU = Math.PI * 2;
 const DEG = Math.PI / 180;
 
 const OVERSCAN = 1.08;
-const LAYER_SIZE = 640;
+const LAYER_SIZE = 448;
+const DYNAMIC_PIXEL_BUDGETS = [2200000, 1300000, 900000];
+const FRAME_INTERVALS = [1000 / 30, 1000 / 30, 1000 / 22];
 
 const SIT_TORSO_DROP = 0.12;
 const READY_LEFT = { x: -0.185, y: 0.56 };
@@ -131,11 +133,21 @@ function copyPoint(point) {
 export class ClockScene {
   constructor(canvas) {
     this.canvas = canvas;
+    this.canvas.classList.add('rt-canvas-dynamic');
     this.ctx = canvas.getContext('2d');
+
+    // The clock face is static apart from the performer and hands, so it lives
+    // on its own canvas and is only repainted when the viewport changes.
+    this.staticCanvas = document.createElement('canvas');
+    this.staticCanvas.className = 'rt-canvas rt-canvas-static';
+    this.staticCanvas.setAttribute('aria-hidden', 'true');
+    if (canvas.parentNode) canvas.parentNode.insertBefore(this.staticCanvas, canvas);
+    this.staticCtx = this.staticCanvas.getContext('2d');
 
     this.width = 0;
     this.height = 0;
     this.dpr = 1;
+    this.staticDpr = 1;
     this.layout = null;
 
     this._lastFrame = null;
@@ -144,9 +156,21 @@ export class ClockScene {
     this._idleTimer = null;
 
     this._back = this._createLayer();
+    this._blur = this._createLayer();
     this._grain = this._createGrain();
     this.painter = new HandPainter();
     this._layerScale = LAYER_SIZE / (2 * OVERSCAN);
+
+    // Start modestly on low-end tablets; adaptive quality can lower it further
+    // if frames still run slow.
+    const cores = navigator.hardwareConcurrency || 4;
+    const memory = navigator.deviceMemory || 4;
+    this._qualityTier = (cores <= 4 || memory <= 2) ? 1 : 0;
+    this._minFrameMs = FRAME_INTERVALS[this._qualityTier];
+    this._lastPaintAt = -Infinity;
+    this._costSum = 0;
+    this._costCount = 0;
+    this._elbowMemory = {};
   }
 
   _createLayer() {
@@ -177,28 +201,63 @@ export class ClockScene {
     return canvas;
   }
 
-  resize() {
-    const rect = this.canvas.getBoundingClientRect();
+  resize(force = false) {
+    const host = this.staticCanvas.parentElement || this.canvas;
+    const rect = host.getBoundingClientRect();
     const width = Math.round(rect.width);
     const height = Math.round(rect.height);
     if (!width || !height) return;
 
+    const shortSide = Math.min(width, height);
+    const radius = Math.max(24, shortSide * 0.47);
+    const tier = this._qualityTier;
     const rawDpr = window.devicePixelRatio || 1;
-    // Keep phones crisp at 3x while capping very large canvases to ~4.5M pixels.
-    const pixelCap = Math.sqrt(4500000 / (width * height));
-    const dpr = Math.max(1, Math.min(rawDpr, 3, pixelCap));
-    if (width === this.width && height === this.height && dpr === this.dpr) {
+    const dynamicArea = Math.pow(2 * radius, 2);
+    const pixelCap = Math.sqrt(DYNAMIC_PIXEL_BUDGETS[tier] / dynamicArea);
+    const maxDpr = tier === 0 ? 3 : 2.5;
+    const dpr = Math.max(1, Math.min(rawDpr, maxDpr, pixelCap));
+    const staticDpr = 1;
+
+    if (
+      !force
+      && width === this.width
+      && height === this.height
+      && dpr === this.dpr
+      && staticDpr === this.staticDpr
+    ) {
       return;
     }
 
     this.width = width;
     this.height = height;
     this.dpr = dpr;
-    this.canvas.width = Math.round(width * dpr);
-    this.canvas.height = Math.round(height * dpr);
+    this.staticDpr = staticDpr;
+    this._minFrameMs = FRAME_INTERVALS[tier];
     this._computeLayout();
 
-    if (this._lastFrame) this._render(this._lastFrame);
+    const { cx, cy, radius: R } = this.layout;
+
+    // Static backdrop, housing, glass, grain and ticks: full viewport, 1x.
+    this.staticCanvas.width = Math.max(1, Math.round(width * staticDpr));
+    this.staticCanvas.height = Math.max(1, Math.round(height * staticDpr));
+    this._renderStatic();
+
+    // Dynamic canvas: only the dial square, so each animation frame touches far
+    // fewer pixels than repainting the whole viewport.
+    const side = 2 * R;
+    this.canvas.width = Math.max(1, Math.round(side * dpr));
+    this.canvas.height = Math.max(1, Math.round(side * dpr));
+    this.canvas.style.left = `${cx - R}px`;
+    this.canvas.style.top = `${cy - R}px`;
+    this.canvas.style.width = `${side}px`;
+    this.canvas.style.height = `${side}px`;
+
+    if (this._lastFrame) {
+      this._render(this._lastFrame);
+    } else {
+      this.ctx.setTransform(1, 0, 0, 1, 0, 0);
+      this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    }
   }
 
   _computeLayout() {
@@ -239,6 +298,7 @@ export class ClockScene {
    */
   showMoment(clockTime, { schedule = true } = {}) {
     this._clearLive();
+    this._elbowMemory = {};
     const plan = this._buildMinutePlan(clockTime);
 
     if (!schedule) {
@@ -271,6 +331,7 @@ export class ClockScene {
   /** Start a new minute, already elapsedMs past the boundary. */
   playMinute(clockTime, elapsedMs = 0) {
     this._clearLive();
+    this._elbowMemory = {};
     const plan = this._buildMinutePlan(clockTime);
     const elapsed = Math.max(0, elapsedMs);
     const live = { plan, minuteStartPerf: performance.now() - elapsed };
@@ -288,6 +349,12 @@ export class ClockScene {
   destroy() {
     this._clearLive();
     this._lastFrame = null;
+    // Release the backing stores promptly when switching modes on low-memory
+    // tablets instead of waiting for garbage collection.
+    this.canvas.width = 0;
+    this.canvas.height = 0;
+    this.staticCanvas.width = 0;
+    this.staticCanvas.height = 0;
   }
 
   _clearLive() {
@@ -305,10 +372,27 @@ export class ClockScene {
   _drawFrame(frame) {
     this._lastFrame = frame;
     if (!this.layout) return;
+    const started = performance.now();
     this._render(frame);
+    if (this._live) this._noteRenderCost(performance.now() - started);
+  }
+
+  _noteRenderCost(ms) {
+    this._costSum += ms;
+    this._costCount++;
+    if (this._costCount < 10) return;
+
+    const average = this._costSum / this._costCount;
+    this._costSum = 0;
+    this._costCount = 0;
+    if (average > 22 && this._qualityTier < DYNAMIC_PIXEL_BUDGETS.length - 1) {
+      this._qualityTier++;
+      this.resize(true);
+    }
   }
 
   _runWork(live) {
+    this._lastPaintAt = -Infinity;
     const tick = (now) => {
       if (this._live !== live) return;
       const t = (now - live.minuteStartPerf) / 1000;
@@ -319,7 +403,10 @@ export class ClockScene {
         this._scheduleNextIdle(live.plan, duration);
         return;
       }
-      this._drawFrame(this._minuteFrameAt(live.plan, Math.max(0, t)));
+      if (now - this._lastPaintAt >= this._minFrameMs) {
+        this._lastPaintAt = now;
+        this._drawFrame(this._minuteFrameAt(live.plan, Math.max(0, t)));
+      }
       this._raf = requestAnimationFrame(tick);
     };
     this._raf = requestAnimationFrame(tick);
@@ -347,6 +434,7 @@ export class ClockScene {
       return;
     }
 
+    this._lastPaintAt = -Infinity;
     const tick = (now) => {
       if (this._live !== live) return;
       const t = (now - live.minuteStartPerf) / 1000;
@@ -356,7 +444,10 @@ export class ClockScene {
         this._scheduleNextIdle(live.plan, segment.end);
         return;
       }
-      this._drawFrame(this._minuteFrameAt(live.plan, Math.max(t, segment.start)));
+      if (now - this._lastPaintAt >= this._minFrameMs) {
+        this._lastPaintAt = now;
+        this._drawFrame(this._minuteFrameAt(live.plan, Math.max(t, segment.start)));
+      }
       this._raf = requestAnimationFrame(tick);
     };
     this._raf = requestAnimationFrame(tick);
@@ -1375,19 +1466,17 @@ export class ClockScene {
   /* Rendering                                                              */
   /* ---------------------------------------------------------------------- */
 
-  _render(frame) {
-    const ctx = this.ctx;
-    const { width, height, dpr, layout } = this;
-    const { cx, cy, radius: R } = layout;
+  _renderStatic() {
+    const ctx = this.staticCtx;
+    const { width, height, cx, cy, radius: R } = this.layout;
 
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setTransform(this.staticDpr, 0, 0, this.staticDpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
     this._drawBackdrop(ctx);
     this._drawHousing(ctx);
-    this._renderBackLayer(frame);
 
-    // Everything inside the circular frosted glass.
+    // Everything on the circular frosted dial that never moves.
     ctx.save();
     ctx.beginPath();
     ctx.arc(cx, cy, R, 0, TAU);
@@ -1402,18 +1491,6 @@ export class ClockScene {
     base.addColorStop(1, '#c6cad0');
     ctx.fillStyle = base;
     ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
-
-    // Blurred room and performer behind the glass.
-    ctx.save();
-    ctx.filter = `blur(${Math.max(2, R * 0.02)}px)`;
-    ctx.drawImage(
-      this._back.canvas,
-      cx - R * OVERSCAN,
-      cy - R * OVERSCAN,
-      R * 2 * OVERSCAN,
-      R * 2 * OVERSCAN
-    );
-    ctx.restore();
 
     // Frosted glass tint and a soft sheen from the upper left.
     const glass = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R);
@@ -1436,10 +1513,8 @@ export class ClockScene {
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(R, R);
-
     ctx.drawImage(this._grain, -1, -1, 2, 2);
     this._drawTicks(ctx);
-    this._drawHands(ctx, frame);
     ctx.restore();
 
     // Vignette and inner rim shadow on the glass.
@@ -1451,8 +1526,56 @@ export class ClockScene {
     ctx.fillRect(cx - R * 1.05, cy - R * 1.05, R * 2.1, R * 2.1);
 
     ctx.restore();
-
     this._drawBezel(ctx);
+  }
+
+  _render(frame) {
+    const ctx = this.ctx;
+    const { dpr, layout } = this;
+    const { cx, cy, radius: R } = layout;
+    const side = 2 * R;
+
+    // The dynamic canvas covers only the dial square. Its top-left maps to the
+    // dial's bounding box; the actor and hands live in this smaller buffer.
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, side, side);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(R, R, R - 0.75, 0, TAU);
+    ctx.clip();
+
+    this._renderBackLayer(frame);
+    this._blurBackLayer();
+
+    // The performer sits behind the frosted glass; blending him onto the
+    // pre-tinted glass gives the same washed-out look while keeping him blurry.
+    ctx.save();
+    ctx.globalAlpha = 0.64;
+    ctx.drawImage(
+      this._blur.canvas,
+      R - R * OVERSCAN,
+      R - R * OVERSCAN,
+      side * OVERSCAN,
+      side * OVERSCAN
+    );
+    ctx.restore();
+
+    ctx.translate(R, R);
+    ctx.scale(R, R);
+    this._drawHands(ctx, frame);
+    ctx.restore();
+  }
+
+  _blurBackLayer() {
+    const ctx = this._blur.ctx;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, LAYER_SIZE, LAYER_SIZE);
+    ctx.save();
+    // Blur at the small layer's resolution instead of filtering a full-size
+    // canvas every frame.
+    ctx.filter = `blur(${Math.max(1.2, LAYER_SIZE * 0.0095)}px)`;
+    ctx.drawImage(this._back.canvas, 0, 0);
+    ctx.restore();
   }
 
   _drawBackdrop(ctx) {
@@ -1577,32 +1700,8 @@ export class ClockScene {
       LAYER_SIZE / 2, LAYER_SIZE / 2
     );
 
-    // Wall and floor.
-    const wall = ctx.createLinearGradient(0, -1.05, 0, 0.8);
-    wall.addColorStop(0, '#e3e5e7');
-    wall.addColorStop(1, '#d0d3d7');
-    ctx.fillStyle = wall;
-    ctx.fillRect(-OVERSCAN, -OVERSCAN, OVERSCAN * 2, OVERSCAN * 2);
-
-    const glow = ctx.createRadialGradient(-0.16, -0.38, 0.02, -0.16, -0.38, 0.95);
-    glow.addColorStop(0, 'rgba(255, 255, 255, 0.32)');
-    glow.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(-OVERSCAN, -OVERSCAN, OVERSCAN * 2, OVERSCAN * 2);
-
-    const floor = ctx.createLinearGradient(0, 0.75, 0, 1.1);
-    floor.addColorStop(0, '#b8bcc0');
-    floor.addColorStop(1, '#9fa4a9');
-    ctx.fillStyle = floor;
-    ctx.fillRect(-OVERSCAN, 0.76, OVERSCAN * 2, 0.36);
-
-    ctx.strokeStyle = 'rgba(120, 126, 134, 0.35)';
-    ctx.lineWidth = 0.018;
-    ctx.beginPath();
-    ctx.moveTo(-OVERSCAN, 0.765);
-    ctx.lineTo(OVERSCAN, 0.765);
-    ctx.stroke();
-
+    // The dial's frosted glass lives on the static layer; this layer only holds
+    // the performer and props, so the ticks and texture are not covered.
     // Red bucket on the floor at the right.
     ctx.save();
     ctx.fillStyle = 'rgba(40, 45, 55, 0.16)';
@@ -1867,6 +1966,19 @@ export class ClockScene {
     } else {
       elbow = outward(elbowA, elbowB);
     }
+
+    // Keep following the same IK branch from frame to frame so the elbow never
+    // snaps to the other side mid-movement. If he jumps to a new pose, fall
+    // back to the anatomical choice above.
+    const armKey = side > 0 ? 'right' : 'left';
+    const previous = this._elbowMemory[armKey];
+    if (previous) {
+      const distA = Math.hypot(elbowA.x - previous.x, elbowA.y - previous.y);
+      const distB = Math.hypot(elbowB.x - previous.x, elbowB.y - previous.y);
+      const nearest = distA <= distB ? elbowA : elbowB;
+      if (Math.min(distA, distB) < 0.16) elbow = nearest;
+    }
+    this._elbowMemory[armKey] = elbow;
 
     const forearmAngle = Math.atan2(elbow.y - wrist.y, elbow.x - wrist.x);
     const gripOffset = tool === 'brush' ? 0.048 : 0.018;
