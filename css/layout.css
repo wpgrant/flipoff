@@ -1,11 +1,23 @@
 :root {
-  /* Fallback for browsers without dynamic viewport units. */
+  /* Keep a plain vh fallback first. Older browsers without dvh support can
+     still store an unsupported unit in a custom property, which would make
+     every var(--app-height) usage invalid, so only override it when supported. */
   --app-height: 100vh;
-  --app-height: 100dvh;
   --safe-bottom: 0px;
-  --safe-bottom: env(safe-area-inset-bottom);
   --safe-left: 0px;
-  --safe-left: env(safe-area-inset-left);
+}
+
+@supports (height: 100dvh) {
+  :root {
+    --app-height: 100dvh;
+  }
+}
+
+@supports (padding: env(safe-area-inset-bottom)) {
+  :root {
+    --safe-bottom: env(safe-area-inset-bottom);
+    --safe-left: env(safe-area-inset-left);
+  }
 }
 
 /* Page Frame — mock browser window */

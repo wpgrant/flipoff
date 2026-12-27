@@ -366,6 +366,7 @@ flipoff/
       ShortcutsUI.js           — Bottom-left shortcut panel and mode picker
       SwipeController.js       — Touch swipe navigation
       runtime.js               — Reads window.FLIPOFF_CONFIG
+      viewport.js              — Viewport-height fallback for browsers without dvh
       config.js                — Shared grid size, timing and color settings
       toast.js                 — Small status messages
       flapAudio.js             — Embedded audio data (base64)

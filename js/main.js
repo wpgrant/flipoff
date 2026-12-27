@@ -3,7 +3,10 @@ import { ModeManager } from './core/ModeManager.js';
 import { KeyboardController } from './core/KeyboardController.js';
 import { SwipeController } from './core/SwipeController.js';
 import { ShortcutsUI } from './core/ShortcutsUI.js';
+import { installViewportHeightFallback } from './core/viewport.js';
 import { MODES } from './modes/index.js';
+
+installViewportHeightFallback();
 
 document.addEventListener('DOMContentLoaded', () => {
   const boardContainer = document.getElementById('board-container');
