@@ -1,8 +1,8 @@
-import { Tile } from './Tile.js?v=20261227a';
+import { Tile } from './Tile.js?v=20261227c';
 import {
   GRID_COLS, GRID_ROWS, STAGGER_DELAY,
   TOTAL_TRANSITION, ACCENT_COLORS
-} from './config.js?v=20261227a';
+} from './config.js?v=20261227c';
 
 export class Board {
   constructor(containerEl, soundEngine) {

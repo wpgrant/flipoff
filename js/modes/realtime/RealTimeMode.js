@@ -1,6 +1,6 @@
-import { Mode } from '../Mode.js?v=20261227a';
-import { getModeSettings } from '../../core/settings.js?v=20261227a';
-import { ClockScene } from './ClockScene.js?v=20261227a';
+import { Mode } from '../Mode.js?v=20261227c';
+import { getModeSettings } from '../../core/settings.js?v=20261227c';
+import { ClockScene } from './ClockScene.js?v=20261227c';
 import {
   MINUTE_MS,
   formatClockLabel,
@@ -8,7 +8,7 @@ import {
   minuteKey,
   msUntilNextMinute,
   normalizeTimeZone
-} from './clockTime.js?v=20261227a';
+} from './clockTime.js?v=20261227c';
 
 export class RealTimeMode extends Mode {
   static id = 'realtime';

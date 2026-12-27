@@ -1,6 +1,6 @@
-import { Mode } from '../Mode.js?v=20261227a';
-import { Board } from '../../core/Board.js?v=20261227a';
-import { QUOTES } from './quotes.js?v=20261227a';
+import { Mode } from '../Mode.js?v=20261227c';
+import { Board } from '../../core/Board.js?v=20261227c';
+import { QUOTES } from './quotes.js?v=20261227c';
 
 const MESSAGE_INTERVAL = 5 * 60 * 1000;
 

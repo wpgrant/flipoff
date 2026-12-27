@@ -1,6 +1,6 @@
 const TAU = Math.PI * 2;
 
-export const MINUTE_LENGTH = 0.50;
+export const MINUTE_LENGTH = 0.72;
 export const HOUR_LENGTH = 0.37;
 export const MINUTE_WIDTH = 0.046;
 export const HOUR_WIDTH = 0.056;

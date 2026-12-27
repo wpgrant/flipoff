@@ -1,4 +1,4 @@
-import { showToast } from './toast.js?v=20261227a';
+import { showToast } from './toast.js?v=20261227c';
 
 export class KeyboardController {
   constructor({ modeManager, soundEngine, shortcutsUI, settingsUI }) {

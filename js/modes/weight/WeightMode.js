@@ -1,6 +1,6 @@
-import { Mode } from '../Mode.js?v=20261227a';
-import { showToast } from '../../core/toast.js?v=20261227a';
-import { getModeSettings, updateModeSetting } from '../../core/settings.js?v=20261227a';
+import { Mode } from '../Mode.js?v=20261227c';
+import { showToast } from '../../core/toast.js?v=20261227c';
+import { getModeSettings, updateModeSetting } from '../../core/settings.js?v=20261227c';
 import {
   addDays,
   buildSeries,
@@ -8,7 +8,7 @@ import {
   daysBetween,
   loadWeightSeries,
   startOfDay
-} from './weightData.js?v=20261227a';
+} from './weightData.js?v=20261227c';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const DEFAULT_STYLE = 'line';

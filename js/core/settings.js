@@ -1,5 +1,5 @@
-import { getRuntimeConfig } from './runtime.js?v=20261227a';
-import { MODES } from '../modes/index.js?v=20261227a';
+import { getRuntimeConfig } from './runtime.js?v=20261227c';
+import { MODES } from '../modes/index.js?v=20261227c';
 
 const STORAGE_KEY = 'flipoff.settings.v1';
 const MODE_IDS = new Set(MODES.map((mode) => mode.id));

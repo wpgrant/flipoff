@@ -235,7 +235,9 @@ settings too. Link straight to the mode with `?mode=weight`.
 An original animated homage to Maarten Baas's Schiphol clock: a painter in blue
 overalls works behind frosted glass. Every minute he wipes the old minute hand
 away with a cloth in one hand and paints the new one with a brush in the other;
-on the hour he also replaces the hour hand. The strokes are hand-painted rather
+on the hour he also replaces the hour hand. The minute hand reaches much farther
+than the hour hand, so he leans and stretches across the glass to wipe and paint
+its full length. The strokes are hand-painted rather
 than ruled: each hand takes one to three thick brush passes, leaving uneven
 edges, varying pressure, dry-brush gaps, wipe smears and stray bristles. Once
 painted it stays however it landed.

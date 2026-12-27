@@ -1,12 +1,12 @@
-import { Mode } from '../Mode.js?v=20261227a';
-import { showToast } from '../../core/toast.js?v=20261227a';
-import { getModeSettings, updateModeSetting } from '../../core/settings.js?v=20261227a';
+import { Mode } from '../Mode.js?v=20261227c';
+import { showToast } from '../../core/toast.js?v=20261227c';
+import { getModeSettings, updateModeSetting } from '../../core/settings.js?v=20261227c';
 
 // Word source:
 //   ./words.js       — generated list with definitions (default)
 //   ./words-light.js — curated 30-word list with definitions
 // To use the curated list, change the import below.
-import { WORDS } from './words.js?v=20261227a';
+import { WORDS } from './words.js?v=20261227c';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MONTHS = [

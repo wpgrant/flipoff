@@ -1,5 +1,5 @@
-import { MODES } from '../modes/index.js?v=20261227a';
-import { normalizeSettings } from './settings.js?v=20261227a';
+import { MODES } from '../modes/index.js?v=20261227c';
+import { normalizeSettings } from './settings.js?v=20261227c';
 
 function el(tag, className, text) {
   const node = document.createElement(tag);

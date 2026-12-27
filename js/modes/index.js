@@ -18,7 +18,7 @@ function loadCss(href) {
   return cssPromises.get(href);
 }
 
-const ASSET_VERSION = '20261227a';
+const ASSET_VERSION = '20261227c';
 
 function modeCss(file) {
   return `${new URL(`../../css/modes/${file}`, import.meta.url).href}?v=${ASSET_VERSION}`;
@@ -44,7 +44,7 @@ export const MODES = [
     description: 'Classic quotes rotating on a split-flap board',
     settings: [],
     load: () => loadMode({
-      module: () => import('./flipboard/FlipboardMode.js?v=20261227a'),
+      module: () => import('./flipboard/FlipboardMode.js?v=20261227c'),
       exportName: 'FlipboardMode'
     })
   },
@@ -63,7 +63,7 @@ export const MODES = [
     ],
     load: () => loadMode({
       css: 'wordoftheday.css',
-      module: () => import('./wordoftheday/WordOfTheDayMode.js?v=20261227a'),
+      module: () => import('./wordoftheday/WordOfTheDayMode.js?v=20261227c'),
       exportName: 'WordOfTheDayMode'
     })
   },
@@ -153,7 +153,7 @@ export const MODES = [
     ],
     load: () => loadMode({
       css: 'weight.css',
-      module: () => import('./weight/WeightMode.js?v=20261227a'),
+      module: () => import('./weight/WeightMode.js?v=20261227c'),
       exportName: 'WeightMode'
     })
   },
@@ -173,7 +173,7 @@ export const MODES = [
     ],
     load: () => loadMode({
       css: 'realtime.css',
-      module: () => import('./realtime/RealTimeMode.js?v=20261227a'),
+      module: () => import('./realtime/RealTimeMode.js?v=20261227c'),
       exportName: 'RealTimeMode'
     })
   }

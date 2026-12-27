@@ -2,7 +2,7 @@ import {
   HandPainter,
   MINUTE_LENGTH,
   HOUR_LENGTH
-} from './paintedHands.js?v=20261227a';
+} from './paintedHands.js?v=20261227c';
 
 const TAU = Math.PI * 2;
 const DEG = Math.PI / 180;
@@ -15,7 +15,39 @@ const FRAME_INTERVALS = [1000 / 30, 1000 / 30, 1000 / 22];
 const SIT_TORSO_DROP = 0.12;
 const READY_LEFT = { x: -0.185, y: 0.56 };
 const READY_RIGHT = { x: 0.185, y: 0.56 };
-const POLE_X = 0.45;
+const SHOULDER_X = 0.145;
+const SHOULDER_Y = -0.065;
+
+/*
+ * Arm rig. The upper arm and forearm have natural lengths, but like a real
+ * arm drawn in two dimensions both can foreshorten toward the body when a
+ * hand folds in close, and the forearm can stretch a little for a full reach.
+ * The elbow rests at a natural down-and-out pose and is projected into the
+ * flexible arm's reachable set as the hand moves; a speed limit and a
+ * continuity-preserving projection keep it from snapping between IK branches.
+ */
+const UPPER_ARM = 0.35;
+const UPPER_ARM_MIN = 0.06;
+const FOREARM = 0.37;
+const FOREARM_MIN = 0.02;
+const FOREARM_MAX = FOREARM * 1.1;
+const WRIST_MIN = 0.005;
+const REACH_MAX = UPPER_ARM + FOREARM_MAX;
+const ELBOW_SPEED = 1.0; // normalized units per second
+const ELBOW_SUBSTEPS = 2;
+const ELBOW_RESTORE = 1; // re-extends a foreshortened upper arm toward full length
+const RELAX_ANGLE = Math.PI / 2; // elbow hangs down when the hand is at the shoulder
+const RELAX_OUT = 0.55; // ... and flares outward by this many radians
+const HAND_BOW = 0.3;
+
+// How far the performer leans after his work: sideways toward the hand he is
+// reaching with, and down into a slight crouch (or up onto his toes) so a
+// full-length minute hand stays within reach.
+const LEAN_X = 0.3;
+const LEAN_X_MAX = 0.2;
+const CROUCH = 0.15;
+const BODY_EASE = 0.16;
+const WORK_SETTLE = 0.65;
 
 const TICK_MINUTES = Array.from({ length: 60 }, (_, index) => index);
 const IDLE_MOVES = [
@@ -122,6 +154,30 @@ function copyPoint(point) {
   return { x: point.x, y: point.y };
 }
 
+/** Wraps an angle in radians into (-PI, PI]. */
+function wrapAngle(angle) {
+  return ((angle + Math.PI) % TAU + TAU) % TAU - Math.PI;
+}
+
+/**
+ * Point on a path from one hand position to another. Mostly vertical moves
+ * bow outward, away from the body, so the hand swings around the shoulder
+ * joint instead of dragging straight through it.
+ */
+function arcPoint(from, to, t, side) {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const span = Math.abs(dx) + Math.abs(dy);
+  const bow = HAND_BOW * Math.min(Math.abs(dy), 1) * (Math.abs(dy) / (span || 1));
+  const cx = (from.x + to.x) / 2 + side * bow;
+  const cy = (from.y + to.y) / 2;
+  const u = 1 - t;
+  return {
+    x: u * u * from.x + 2 * u * t * cx + t * t * to.x,
+    y: u * u * from.y + 2 * u * t * cy + t * t * to.y
+  };
+}
+
 /**
  * Canvas rendering for the Real Time clock.
  *
@@ -157,6 +213,11 @@ export class ClockScene {
 
     this._back = this._createLayer();
     this._blur = this._createLayer();
+    // Down/up-scaled intermediates approximate the frosted-glass blur without
+    // relying on CanvasRenderingContext2D.filter, which some tablet GPUs
+    // mis-render as large tinted rectangles.
+    this._blurHalf = this._createLayer(LAYER_SIZE / 2);
+    this._blurQuarter = this._createLayer(LAYER_SIZE / 4);
     this._grain = this._createGrain();
     this.painter = new HandPainter();
     this._layerScale = LAYER_SIZE / (2 * OVERSCAN);
@@ -170,13 +231,21 @@ export class ClockScene {
     this._lastPaintAt = -Infinity;
     this._costSum = 0;
     this._costCount = 0;
-    this._elbowMemory = {};
+    this._resetMotion();
   }
 
-  _createLayer() {
+  /** Forgets motion history, so the next frame solves its arms directly. */
+  _resetMotion() {
+    this._arms = {};
+    this._body = null;
+    this._frameDt = 0;
+    this._lastFrameT = null;
+  }
+
+  _createLayer(size = LAYER_SIZE) {
     const canvas = document.createElement('canvas');
-    canvas.width = LAYER_SIZE;
-    canvas.height = LAYER_SIZE;
+    canvas.width = size;
+    canvas.height = size;
     return { canvas, ctx: canvas.getContext('2d') };
   }
 
@@ -253,6 +322,8 @@ export class ClockScene {
     this.canvas.style.height = `${side}px`;
 
     if (this._lastFrame) {
+      // Re-rendering the same frame must not advance the arm controller.
+      this._frameDt = 0;
       this._render(this._lastFrame);
     } else {
       this.ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -298,7 +369,7 @@ export class ClockScene {
    */
   showMoment(clockTime, { schedule = true } = {}) {
     this._clearLive();
-    this._elbowMemory = {};
+    this._resetMotion();
     const plan = this._buildMinutePlan(clockTime);
 
     if (!schedule) {
@@ -331,7 +402,7 @@ export class ClockScene {
   /** Start a new minute, already elapsedMs past the boundary. */
   playMinute(clockTime, elapsedMs = 0) {
     this._clearLive();
-    this._elbowMemory = {};
+    this._resetMotion();
     const plan = this._buildMinutePlan(clockTime);
     const elapsed = Math.max(0, elapsedMs);
     const live = { plan, minuteStartPerf: performance.now() - elapsed };
@@ -372,6 +443,17 @@ export class ClockScene {
   _drawFrame(frame) {
     this._lastFrame = frame;
     if (!this.layout) return;
+
+    // Motion history advances by scene time, not wall-clock time, so the arm
+    // controller behaves the same on a slow tablet and in a frame-by-frame
+    // preview. Re-rendering the same frame leaves the arms exactly as they are.
+    if (frame.t === undefined || this._lastFrameT === null) {
+      this._frameDt = 0;
+    } else {
+      this._frameDt = Math.max(0, frame.t - this._lastFrameT);
+    }
+    if (frame.t !== undefined) this._lastFrameT = frame.t;
+
     const started = performance.now();
     this._render(frame);
     if (this._live) this._noteRenderCost(performance.now() - started);
@@ -492,8 +574,8 @@ export class ClockScene {
       stride: lerp(a.stride, b.stride, t),
       drop: lerp(a.drop, b.drop, t),
       headTilt: lerp(a.headTilt, b.headTilt, t),
-      left: { x: lerp(a.left.x, b.left.x, t), y: lerp(a.left.y, b.left.y, t) },
-      right: { x: lerp(a.right.x, b.right.x, t), y: lerp(a.right.y, b.right.y, t) },
+      left: arcPoint(a.left, b.left, t, -1),
+      right: arcPoint(a.right, b.right, t, 1),
       leftTool: lerp(a.leftTool, b.leftTool, t),
       rightTool: lerp(a.rightTool, b.rightTool, t),
       wobbleL: 0,
@@ -610,8 +692,10 @@ export class ClockScene {
     const shiftX = this._boundedX(anchorX);
     pose.shiftX = shiftX;
     pose.drop = -0.02;
-    pose.left = { x: shiftX - 0.34, y: 0.12 };
-    pose.right = { x: shiftX + 0.34, y: 0.12 };
+    // Hands out and slightly up (palms up); with arms this long the hands
+    // need to be wide enough that the elbows can hang by his sides.
+    pose.left = { x: shiftX - 0.42, y: 0.06 };
+    pose.right = { x: shiftX + 0.42, y: 0.06 };
     pose.leftTool = 0;
     pose.rightTool = 0;
     return pose;
@@ -1266,7 +1350,8 @@ export class ClockScene {
       const passCount = this.painter.passCount(kind, key);
       for (let i = 0; i < passCount; i++) {
         if (i > 0) {
-          const lift = add('draw', 0.32, {
+          // Lift the brush and carry it back to the hub at a relaxed speed.
+          const lift = add('draw', 0.45, {
             type: 'lift',
             hand: kind,
             from: copyPoint(point),
@@ -1294,7 +1379,7 @@ export class ClockScene {
 
     hold('draw', Math.max(0, cursors.erase - 0.45));
 
-    const reachMinute = add('draw', 0.5, {
+    const reachMinute = add('draw', 0.75, {
       type: 'reach',
       from: copyPoint(READY_RIGHT),
       to: pointOnRay(angles.minute, 0.04),
@@ -1309,7 +1394,7 @@ export class ClockScene {
     );
 
     if (hourChanged) {
-      add('draw', 0.5, {
+      add('draw', 0.6, {
         type: 'reach',
         from: copyPoint(lastPoint),
         to: pointOnRay(angles.hour, 0.04),
@@ -1348,27 +1433,289 @@ export class ClockScene {
     };
   }
 
-  _sampleArm(track, t) {
+  /**
+   * Hand position along a work track. `ready` is where the arm rests, which
+   * moves with the performer's body; strokes along a hand stay on their ray,
+   * while reaches, lifts and returns bow outward around the shoulder.
+   */
+  _sampleArm(track, t, ready, side) {
     let current = null;
     for (const segment of track) {
       if (t < segment.t0) break;
       current = segment;
     }
+
+    const ends = (segment) => {
+      let from = segment.from;
+      let to = segment.to;
+      if (segment.type === 'hold') {
+        from = ready;
+        to = ready;
+      } else if (segment.type === 'return') {
+        to = ready;
+      }
+      return { from, to };
+    };
+
     if (!current) {
       return { target: copyPoint(track[0].from), wobble: 0 };
     }
     if (t >= current.t1) {
-      return { target: copyPoint(current.to), wobble: 0 };
+      const { to } = ends(current);
+      return { target: copyPoint(to), wobble: 0 };
     }
 
     const progress = clamp((t - current.t0) / (current.t1 - current.t0), 0, 1);
     const eased = current.ease(progress);
+    const { from, to } = ends(current);
+    const free = current.type === 'reach' || current.type === 'lift' || current.type === 'return';
     return {
-      target: {
-        x: lerp(current.from.x, current.to.x, eased),
-        y: lerp(current.from.y, current.to.y, eased)
+      target: free ? arcPoint(from, to, eased, side) : {
+        x: lerp(from.x, to.x, eased),
+        y: lerp(from.y, to.y, eased)
       },
       wobble: current.type === 'wipe' ? progress * Math.PI * 5 : 0
+    };
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* Arm controller                                                         */
+  /* ---------------------------------------------------------------------- */
+
+  /**
+   * Finds the closest feasible elbow offset to a preferred point. The elbow
+   * must stay inside the upper-arm ring and at a forearm distance between
+   * FOREARM_MIN and FOREARM_MAX from the wrist. Since the feasible region is
+   * bounded by four circles, its nearest point is on one of those circles or
+   * at a circle intersection.
+   */
+  _projectElbow(preferX, preferY, wristX, wristY) {
+    const uMin = UPPER_ARM_MIN;
+    const uMax = UPPER_ARM;
+    const fMin = FOREARM_MIN;
+    const fMax = FOREARM_MAX;
+    const eps = 1e-7;
+
+    const feasible = (x, y) => {
+      const r = Math.hypot(x, y);
+      if (r < uMin - eps || r > uMax + eps) return false;
+      const l = Math.hypot(x - wristX, y - wristY);
+      return l >= fMin - eps && l <= fMax + eps;
+    };
+
+    if (feasible(preferX, preferY)) {
+      return { x: preferX, y: preferY };
+    }
+
+    let bestX = 0;
+    let bestY = 0;
+    let bestDist = Infinity;
+    const consider = (x, y) => {
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+      if (!feasible(x, y)) return;
+      const dist = (x - preferX) * (x - preferX)
+        + (y - preferY) * (y - preferY);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestX = x;
+        bestY = y;
+      }
+    };
+
+    const circles = [
+      { x: 0, y: 0, r: uMin },
+      { x: 0, y: 0, r: uMax },
+      { x: wristX, y: wristY, r: fMin },
+      { x: wristX, y: wristY, r: fMax }
+    ];
+
+    // Closest point on each individual boundary circle.
+    for (const circle of circles) {
+      const dx = preferX - circle.x;
+      const dy = preferY - circle.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      consider(
+        circle.x + (dx / dist) * circle.r,
+        circle.y + (dy / dist) * circle.r
+      );
+    }
+
+    // Corner points where two constraints meet.
+    for (let i = 0; i < circles.length; i++) {
+      for (let j = i + 1; j < circles.length; j++) {
+        const a = circles[i];
+        const b = circles[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const d = Math.hypot(dx, dy);
+        if (d < 1e-9) continue;
+        if (d > a.r + b.r + eps || d < Math.abs(a.r - b.r) - eps) continue;
+        const along = (d * d + a.r * a.r - b.r * b.r) / (2 * d);
+        const h = Math.sqrt(Math.max(0, a.r * a.r - along * along));
+        const ux = dx / d;
+        const uy = dy / d;
+        const baseX = a.x + along * ux;
+        const baseY = a.y + along * uy;
+        consider(baseX - h * uy, baseY + h * ux);
+        consider(baseX + h * uy, baseY - h * ux);
+      }
+    }
+
+    return bestDist < Infinity ? { x: bestX, y: bestY } : null;
+  }
+
+  /**
+   * Eases the elbow toward its resting point while keeping it feasible. The
+   * step direction is projected onto the tangent wedge of the active arm
+   * length constraints, so an elbow resting on a length boundary slides
+   * around the shoulder instead of being projected straight back and stalling.
+   */
+  _relaxElbow(elbow, preferX, preferY, wristX, wristY, stepLimit) {
+    const eps = 1e-6;
+    let x = elbow.x;
+    let y = elbow.y;
+    for (let i = 0; i < ELBOW_SUBSTEPS; i++) {
+      const dx = preferX - x;
+      const dy = preferY - y;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= 1e-9) break;
+      const u = Math.hypot(x, y) || 1e-9;
+      const ul = Math.hypot(x - wristX, y - wristY) || 1e-9;
+      const ux = x / u;
+      const uy = y / u;
+      const lx = (x - wristX) / ul;
+      const ly = (y - wristY) / ul;
+
+      // A foreshortened upper arm is a last resort when the hand folds in
+      // close; bias the easing direction outward so the elbow keeps its length
+      // whenever the geometry allows it.
+      const restore = ELBOW_RESTORE * Math.max(0, UPPER_ARM - u);
+      let vx = dx + (x / u) * restore;
+      let vy = dy + (y / u) * restore;
+      for (let pass = 0; pass < 3; pass++) {
+        let changed = false;
+        const clip = (nx, ny, sign) => {
+          const dot = nx * vx + ny * vy;
+          if (sign > 0 && dot < -eps) {
+            vx -= nx * dot;
+            vy -= ny * dot;
+            changed = true;
+          } else if (sign < 0 && dot > eps) {
+            vx -= nx * dot;
+            vy -= ny * dot;
+            changed = true;
+          }
+        };
+        if (UPPER_ARM_MIN >= UPPER_ARM - eps) {
+          const dot = ux * vx + uy * vy;
+          if (Math.abs(dot) > eps) {
+            vx -= ux * dot;
+            vy -= uy * dot;
+            changed = true;
+          }
+        } else if (u <= UPPER_ARM_MIN + eps) {
+          clip(ux, uy, 1);
+        } else if (u >= UPPER_ARM - eps) {
+          clip(ux, uy, -1);
+        }
+        if (ul <= FOREARM_MIN + eps) clip(lx, ly, 1);
+        else if (ul >= FOREARM_MAX - eps) clip(lx, ly, -1);
+        if (!changed) break;
+      }
+
+      let vlen = Math.hypot(vx, vy);
+      if (vlen <= 1e-9) {
+        // Directly opposite the resting point with no tangent preference;
+        // slide around the shoulder in the arm's natural outward direction.
+        vx = -uy * (wristX >= 0 ? 1 : -1);
+        vy = ux * (wristX >= 0 ? 1 : -1);
+        vlen = 1;
+      }
+      vx /= vlen;
+      vy /= vlen;
+
+      const step = Math.min(stepLimit / ELBOW_SUBSTEPS, dist);
+      const next = this._projectElbow(
+        x + vx * step,
+        y + vy * step,
+        wristX,
+        wristY
+      );
+      if (!next) break;
+      x = next.x;
+      y = next.y;
+    }
+    return { x, y };
+  }
+
+  /**
+   * Solves one arm for a hand target. Returns the elbow and wrist positions
+   * plus the forearm direction, which the tools and hand are oriented along.
+   */
+  _solveArm(shoulder, target, side) {
+    const key = side > 0 ? 'right' : 'left';
+    const state = this._arms[key] || (this._arms[key] = {
+      elbowX: null,
+      elbowY: null
+    });
+
+    const dx = target.x - shoulder.x;
+    const dy = target.y - shoulder.y;
+    const raw = Math.max(1e-6, Math.hypot(dx, dy));
+    // The hand cannot sit inside the joint or beyond the longest reach.
+    const reach = clamp(raw, WRIST_MIN, REACH_MAX);
+    const wristX = (dx / raw) * reach;
+    const wristY = (dy / raw) * reach;
+
+    const restAngle = RELAX_ANGLE - side * RELAX_OUT;
+    const preferX = Math.cos(restAngle) * UPPER_ARM;
+    const preferY = Math.sin(restAngle) * UPPER_ARM;
+
+    let elbowRel;
+    if (state.elbowX === null) {
+      elbowRel = this._projectElbow(preferX, preferY, wristX, wristY);
+    } else {
+      // Keep the previous elbow feasible for the new hand position, then ease
+      // it toward its resting pose without ever cutting across an infeasible
+      // branch of the arm geometry.
+      elbowRel = this._projectElbow(state.elbowX, state.elbowY, wristX, wristY);
+      const stepLimit = ELBOW_SPEED * clamp(this._frameDt || 0, 0, 0.1);
+      if (elbowRel && stepLimit > 0) {
+        elbowRel = this._relaxElbow(
+          elbowRel, preferX, preferY, wristX, wristY, stepLimit
+        );
+      }
+    }
+    if (!elbowRel) {
+      elbowRel = { x: preferX, y: preferY };
+    }
+    state.elbowX = elbowRel.x;
+    state.elbowY = elbowRel.y;
+
+    const elbow = {
+      x: shoulder.x + elbowRel.x,
+      y: shoulder.y + elbowRel.y
+    };
+
+    // Place the wrist along the forearm at its natural length, stretching or
+    // shortening the forearm only as far as the rig allows.
+    const fx = wristX - elbowRel.x;
+    const fy = wristY - elbowRel.y;
+    const length = Math.max(1e-6, Math.hypot(fx, fy));
+    const forearm = clamp(length, FOREARM_MIN, FOREARM_MAX);
+    const wristRel = {
+      x: elbowRel.x + (fx / length) * forearm,
+      y: elbowRel.y + (fy / length) * forearm
+    };
+    const wrist = {
+      x: shoulder.x + wristRel.x,
+      y: shoulder.y + wristRel.y
+    };
+
+    return {
+      elbow,
+      wrist,
+      forearmAngle: Math.atan2(elbow.y - wrist.y, elbow.x - wrist.x)
     };
   }
 
@@ -1379,16 +1726,83 @@ export class ClockScene {
     ];
   }
 
-  _workFrameAt(work, t) {
-    const erase = this._sampleArm(work.eraseTrack, t);
-    const draw = this._sampleArm(work.drawTrack, t);
-    const { angles, keys, hourChanged } = work;
+  /** Where the performer carries his weight while his hands are at work. */
+  _workLean(work, erase, draw, shiftX) {
+    const readyLeft = { x: shiftX + READY_LEFT.x, y: READY_LEFT.y };
+    const readyRight = { x: shiftX + READY_RIGHT.x, y: READY_RIGHT.y };
+    const weight = (sample, ready) => {
+      const moved = clamp(Math.hypot(
+        sample.target.x - ready.x, sample.target.y - ready.y
+      ) / 0.25, 0, 1);
+      // Stay upright while working near the clock hub / his chest, and lean
+      // into a hand only once it reaches out toward the hand he is painting.
+      const extent = clamp(
+        (Math.hypot(sample.target.x, sample.target.y) - 0.20) / 0.30,
+        0,
+        1
+      );
+      return moved * extent;
+    };
 
+    const plan = (sample, side) => {
+      const tx = sample.target.x;
+      const sideBias = 0.035 * side * Math.max(0, 1 - Math.abs(tx) / 0.25);
+      return {
+        shiftX: clamp(LEAN_X * tx + sideBias, -LEAN_X_MAX, LEAN_X_MAX),
+        drop: clamp(0.14 * sample.target.y + 0.04, -0.07, CROUCH),
+        headTilt: clamp(0.24 * tx, -0.14, 0.14),
+        weight: weight(sample, side < 0 ? readyLeft : readyRight)
+      };
+    };
+
+    const left = plan(erase, -1);
+    const right = plan(draw, 1);
+    const total = left.weight + right.weight;
+    if (total < 1e-6) {
+      return { shiftX: 0, drop: 0, headTilt: 0 };
+    }
+    // Fade the lean in with engagement instead of normalized-blending a tiny
+    // weight up to a full lean, which otherwise left him leaning until the
+    // exact frame both hands hit the ready pose.
+    const denom = Math.max(1, total);
+    const blend = (key) => (left[key] * left.weight + right[key] * right.weight) / denom;
+    return { shiftX: blend('shiftX'), drop: blend('drop'), headTilt: blend('headTilt') };
+  }
+
+  _workFrameAt(work, t) {
+    // The resting hand follows the body, so where the body leans depends on
+    // where the hands are, and the hands follow it in turn. Start from the
+    // previous frame's lean; it changes little between frames.
+    const previous = this._body ? this._body.shiftX : 0;
+    let erase = this._sampleArm(work.eraseTrack, t, { x: previous + READY_LEFT.x, y: READY_LEFT.y }, -1);
+    let draw = this._sampleArm(work.drawTrack, t, { x: previous + READY_RIGHT.x, y: READY_RIGHT.y }, 1);
+
+    const want = this._workLean(work, erase, draw, previous);
+    let body;
+    if (!this._body) {
+      body = this._body = { shiftX: want.shiftX, drop: want.drop };
+    } else {
+      const ease = 1 - Math.exp(-this._frameDt / BODY_EASE);
+      body = this._body;
+      body.shiftX += (want.shiftX - body.shiftX) * ease;
+      body.drop += (want.drop - body.drop) * ease;
+    }
+
+    // Straighten up as the final return brings both hands to rest, so the
+    // hand-off to the idle pose at the end of the minute is continuous.
+    const settleT = clamp((work.duration - t) / WORK_SETTLE, 0, 1);
+    const settle = settleT * settleT * (3 - 2 * settleT);
+    const shiftX = body.shiftX * settle;
+    const drop = body.drop * settle;
+    // Re-sample so the resting hand sits exactly relative to the leaned body.
+    const readyLeft = { x: shiftX + READY_LEFT.x, y: READY_LEFT.y };
+    const readyRight = { x: shiftX + READY_RIGHT.x, y: READY_RIGHT.y };
+    erase = this._sampleArm(work.eraseTrack, t, readyLeft, -1);
+    draw = this._sampleArm(work.drawTrack, t, readyRight, 1);
+
+    const { angles, keys, hourChanged } = work;
     const eraseRadius = Math.hypot(erase.target.x, erase.target.y);
     const drawRadius = Math.hypot(draw.target.x, draw.target.y);
-    const targetSum = erase.target.x + draw.target.x;
-    const shiftX = clamp(targetSum * 0.18, -0.13, 0.13);
-    const headTilt = clamp(targetSum * 0.24, -0.14, 0.14);
 
     const actor = {
       shiftX,
@@ -1396,8 +1810,9 @@ export class ClockScene {
       sit: 0,
       stool: 0,
       stride: 0,
-      drop: 0,
-      headTilt,
+      drop,
+      crouch: clamp(drop / CROUCH, 0, 1),
+      headTilt: want.headTilt * settle,
       left: erase.target,
       right: draw.target,
       leftTool: 1,
@@ -1450,7 +1865,7 @@ export class ClockScene {
     pushOld('minute', keys.oldMinute, angles.oldMinute, MINUTE_LENGTH, work.minuteWipe);
     pushNew('minute', keys.minute, angles.minute, work.minutePaintPasses);
 
-    return { actor, working: true, hands };
+    return { actor, working: true, hands, t };
   }
 
   _minuteFrameAt(plan, t) {
@@ -1458,7 +1873,8 @@ export class ClockScene {
     return {
       actor: this._idleActorAt(plan.idle, t),
       working: false,
-      hands: this._settledHands(plan.work)
+      hands: this._settledHands(plan.work),
+      t
     };
   }
 
@@ -1567,15 +1983,50 @@ export class ClockScene {
   }
 
   _blurBackLayer() {
+    // Blur at the small layer's resolution instead of filtering a full-size
+    // canvas every frame. Two half-size downscales and two upscales give a
+    // soft blur using only drawImage, which works reliably on Android WebView.
+    const halfCtx = this._blurHalf.ctx;
+    halfCtx.setTransform(1, 0, 0, 1, 0, 0);
+    halfCtx.imageSmoothingEnabled = true;
+    halfCtx.imageSmoothingQuality = 'high';
+    halfCtx.clearRect(0, 0, this._blurHalf.canvas.width, this._blurHalf.canvas.height);
+    halfCtx.drawImage(
+      this._back.canvas,
+      0, 0, this._back.canvas.width, this._back.canvas.height,
+      0, 0, this._blurHalf.canvas.width, this._blurHalf.canvas.height
+    );
+
+    const quarterCtx = this._blurQuarter.ctx;
+    quarterCtx.setTransform(1, 0, 0, 1, 0, 0);
+    quarterCtx.imageSmoothingEnabled = true;
+    quarterCtx.imageSmoothingQuality = 'high';
+    quarterCtx.clearRect(
+      0, 0, this._blurQuarter.canvas.width, this._blurQuarter.canvas.height
+    );
+    quarterCtx.drawImage(
+      this._blurHalf.canvas,
+      0, 0, this._blurHalf.canvas.width, this._blurHalf.canvas.height,
+      0, 0, this._blurQuarter.canvas.width, this._blurQuarter.canvas.height
+    );
+
+    halfCtx.clearRect(0, 0, this._blurHalf.canvas.width, this._blurHalf.canvas.height);
+    halfCtx.drawImage(
+      this._blurQuarter.canvas,
+      0, 0, this._blurQuarter.canvas.width, this._blurQuarter.canvas.height,
+      0, 0, this._blurHalf.canvas.width, this._blurHalf.canvas.height
+    );
+
     const ctx = this._blur.ctx;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     ctx.clearRect(0, 0, LAYER_SIZE, LAYER_SIZE);
-    ctx.save();
-    // Blur at the small layer's resolution instead of filtering a full-size
-    // canvas every frame.
-    ctx.filter = `blur(${Math.max(1.2, LAYER_SIZE * 0.0095)}px)`;
-    ctx.drawImage(this._back.canvas, 0, 0);
-    ctx.restore();
+    ctx.drawImage(
+      this._blurHalf.canvas,
+      0, 0, this._blurHalf.canvas.width, this._blurHalf.canvas.height,
+      0, 0, LAYER_SIZE, LAYER_SIZE
+    );
   }
 
   _drawBackdrop(ctx) {
@@ -1776,28 +2227,47 @@ export class ClockScene {
     const blue = '#2d58a5';
     const blueDark = '#234788';
 
-    // Legs morph from standing straight to sitting on the stool.
+    // Legs morph from standing straight to sitting on the stool, or bend into
+    // a crouch with the knees splayed out while the feet stay planted.
+    const crouch = clamp(actor.crouch ?? 0, 0, 1);
+    const legDrop = actor.drop * (1 - crouch);
     const leftHip = { x: shift - 0.067, y: 0.50 + torsoDrop };
     const rightHip = { x: shift + 0.077, y: 0.50 + torsoDrop };
 
-    const leftStandKnee = { x: shift - 0.078, y: 0.83 + actor.drop };
-    const leftStandFoot = { x: shift - 0.09, y: 1.16 + actor.drop };
+    const leftStandKnee = { x: shift - 0.078, y: 0.83 + legDrop };
+    const leftStandFoot = { x: shift - 0.09, y: 1.16 + legDrop };
     const leftSitKnee = { x: shift - 0.21, y: 0.74 + actor.drop };
     const leftSitFoot = { x: shift - 0.185, y: 1.1 + actor.drop };
 
-    const rightStandKnee = { x: shift + 0.088, y: 0.83 + actor.drop };
-    const rightStandFoot = { x: shift + 0.10, y: 1.16 + actor.drop };
+    const rightStandKnee = { x: shift + 0.088, y: 0.83 + legDrop };
+    const rightStandFoot = { x: shift + 0.10, y: 1.16 + legDrop };
     const rightSitKnee = { x: shift + 0.22, y: 0.74 + actor.drop };
     const rightSitFoot = { x: shift + 0.195, y: 1.1 + actor.drop };
 
-    const pointLerp = (a, b) => ({
-      x: lerp(a.x, b.x, sit),
-      y: lerp(a.y, b.y, sit)
+    const pointLerp = (a, b, amount = sit) => ({
+      x: lerp(a.x, b.x, amount),
+      y: lerp(a.y, b.y, amount)
     });
-    const leftKnee = pointLerp(leftStandKnee, leftSitKnee);
-    const leftFoot = pointLerp(leftStandFoot, leftSitFoot);
-    const rightKnee = pointLerp(rightStandKnee, rightSitKnee);
-    const rightFoot = pointLerp(rightStandFoot, rightSitFoot);
+    const leftKnee = pointLerp(
+      pointLerp(leftStandKnee, leftSitKnee),
+      { x: shift - 0.2, y: 0.85 },
+      crouch
+    );
+    const leftFoot = pointLerp(
+      pointLerp(leftStandFoot, leftSitFoot),
+      { x: shift - 0.11, y: 1.16 },
+      crouch
+    );
+    const rightKnee = pointLerp(
+      pointLerp(rightStandKnee, rightSitKnee),
+      { x: shift + 0.21, y: 0.85 },
+      crouch
+    );
+    const rightFoot = pointLerp(
+      pointLerp(rightStandFoot, rightSitFoot),
+      { x: shift + 0.12, y: 1.16 },
+      crouch
+    );
 
     // Alternating side-steps for pacing: both legs trail in the step direction
     // while the body catches up, and the stepping foot lifts slightly.
@@ -1887,100 +2357,30 @@ export class ClockScene {
 
   _drawActorArms(ctx, actor, torsoDrop) {
     const upperShift = actor.shiftX + (actor.leanX ?? 0);
+    const shoulderY = SHOULDER_Y + torsoDrop;
     this._drawArm(
       ctx,
-      { x: upperShift - 0.145, y: -0.065 + torsoDrop },
+      { x: upperShift - SHOULDER_X, y: shoulderY },
       actor.left,
-      -POLE_X,
+      -1,
       'cloth',
       actor.leftTool,
       actor.wobbleL
     );
     this._drawArm(
       ctx,
-      { x: upperShift + 0.145, y: -0.065 + torsoDrop },
+      { x: upperShift + SHOULDER_X, y: shoulderY },
       actor.right,
-      POLE_X,
+      1,
       'brush',
       actor.rightTool,
       actor.wobbleR
     );
   }
 
-  _drawArm(ctx, shoulder, target, poleX, tool, toolAlpha, wobble) {
-    const side = poleX > 0 ? 1 : -1;
-    const l1 = 0.32;
-    const l2 = 0.33;
-    const dx = target.x - shoulder.x;
-    const dy = target.y - shoulder.y;
-    const rawDistance = Math.max(0.001, Math.hypot(dx, dy));
-    const distance = clamp(rawDistance, 0.17, l1 + l2 - 0.004);
-    const wrist = {
-      x: shoulder.x + (dx / rawDistance) * distance,
-      y: shoulder.y + (dy / rawDistance) * distance
-    };
+  _drawArm(ctx, shoulder, target, side, tool, toolAlpha, wobble) {
+    const { elbow, wrist, forearmAngle } = this._solveArm(shoulder, target, side);
 
-    const baseAngle = Math.atan2(dy, dx);
-    const cosBend = clamp(
-      (l1 * l1 + distance * distance - l2 * l2) / (2 * l1 * distance),
-      -1,
-      1
-    );
-    const bend = Math.acos(cosBend);
-
-    // Candidate elbows, then pick the anatomically natural one:
-    //  - a hand on the opposite side of the body folds the elbow down in front
-    //    of the torso rather than wrapping the arm over the head,
-    //  - a low hand keeps the elbow below the shoulder and outward,
-    //  - a raised hand on his own side lets the elbow lift out to the side.
-    const makeElbow = (angle) => ({
-      x: shoulder.x + Math.cos(angle) * l1,
-      y: shoulder.y + Math.sin(angle) * l1
-    });
-    const elbowA = makeElbow(baseAngle - bend);
-    const elbowB = makeElbow(baseAngle + bend);
-    const outward = (a, b) => {
-      const diff = side * (a.x - b.x);
-      if (Math.abs(diff) > 0.002) return diff > 0 ? a : b;
-      return Math.abs(a.y - b.y) > 0.002 ? (a.y > b.y ? a : b) : a;
-    };
-    const lower = (a, b) => {
-      const diff = a.y - b.y;
-      if (Math.abs(diff) > 0.002) return diff > 0 ? a : b;
-      return side * (a.x - b.x) >= 0 ? a : b;
-    };
-
-    const crossBody = side > 0
-      ? target.x < shoulder.x - 0.12
-      : target.x > shoulder.x + 0.12;
-    let elbow;
-    if (crossBody) {
-      elbow = lower(elbowA, elbowB);
-    } else if (target.y >= shoulder.y - 0.02) {
-      const aLow = elbowA.y >= shoulder.y + 0.005;
-      const bLow = elbowB.y >= shoulder.y + 0.005;
-      if (aLow && bLow) elbow = outward(elbowA, elbowB);
-      else if (aLow) elbow = elbowA;
-      else if (bLow) elbow = elbowB;
-      else elbow = lower(elbowA, elbowB);
-    } else {
-      elbow = outward(elbowA, elbowB);
-    }
-
-    // Keep following the same IK branch from frame to frame so the elbow never
-    // snaps to the other side mid-movement. If he jumps to a new pose, fall
-    // back to the anatomical choice above.
-    const armKey = side > 0 ? 'right' : 'left';
-    const previous = this._elbowMemory[armKey];
-    if (previous) {
-      const distA = Math.hypot(elbowA.x - previous.x, elbowA.y - previous.y);
-      const distB = Math.hypot(elbowB.x - previous.x, elbowB.y - previous.y);
-      const nearest = distA <= distB ? elbowA : elbowB;
-      if (Math.min(distA, distB) < 0.16) elbow = nearest;
-    }
-    this._elbowMemory[armKey] = elbow;
-
-    const forearmAngle = Math.atan2(elbow.y - wrist.y, elbow.x - wrist.x);
     const gripOffset = tool === 'brush' ? 0.048 : 0.018;
     const grip = {
       x: wrist.x + Math.cos(forearmAngle) * gripOffset,
