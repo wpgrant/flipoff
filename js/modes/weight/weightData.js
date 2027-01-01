@@ -13,8 +13,9 @@
  * the Authorization header from the HA_TOKEN environment variable.
  *
  * A statistics sensor exists when the source sensor has a state_class such as
- * `measurement` (most smart scales do). Statistics are stored as daily means,
- * which is exactly what these charts want.
+ * `measurement` (most smart scales do). Statistics only store daily summaries
+ * for measurement sensors, so recent days are enriched with raw history to use
+ * the last measurement; older days use the statistics summary.
  */
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
@@ -207,8 +208,8 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
   }
 }
 
-async function fetchUnit(config, base) {
-  const fallback = config.unit || 'lb';
+async function fetchCurrentState(config, base) {
+  const fallback = { unit: config.unit || 'lb', value: null, t: null };
   try {
     const response = await fetchWithTimeout(
       `${base}/api/states/${encodeURIComponent(config.entityId)}`,
@@ -218,7 +219,13 @@ async function fetchUnit(config, base) {
     if (!response.ok) return fallback;
     const state = await response.json();
     const unit = state && state.attributes && state.attributes.unit_of_measurement;
-    return typeof unit === 'string' && unit.trim() ? unit.trim() : fallback;
+    const value = Number.parseFloat(state && state.state);
+    const changed = new Date(state.last_updated || state.last_changed);
+    return {
+      unit: typeof unit === 'string' && unit.trim() ? unit.trim() : fallback.unit,
+      value: Number.isFinite(value) ? value : null,
+      t: Number.isNaN(changed.getTime()) ? null : changed
+    };
   } catch (error) {
     return fallback;
   }
@@ -268,7 +275,7 @@ export async function fetchHistorySeries(config) {
     );
   }
 
-  const unit = await fetchUnit(config, base);
+  const { unit } = await fetchCurrentState(config, base);
   return buildSeries({
     readings,
     days,
@@ -308,9 +315,17 @@ function extractStatisticsRows(result, entityId) {
 function rowsToReadings(rows) {
   const readings = [];
   for (const row of rows) {
-    const value = Number.isFinite(row.mean)
-      ? row.mean
-      : (Number.isFinite(row.state) ? row.state : null);
+    // `state` is the last state at the end of the period, which is what the
+    // display should use. Fall back to the daily mean when it is unavailable.
+    const state = row.state == null || row.state === ''
+      ? null
+      : Number(row.state);
+    const mean = row.mean == null || row.mean === ''
+      ? null
+      : Number(row.mean);
+    const value = Number.isFinite(state)
+      ? state
+      : (Number.isFinite(mean) ? mean : null);
     if (value == null) continue;
     const t = toDate(row.start);
     if (t) readings.push({ t, value });
@@ -320,7 +335,8 @@ function rowsToReadings(rows) {
 
 /**
  * Long-term statistics via the `recorder.get_statistics` REST service call.
- * This works with a token-free reverse proxy and returns a full year.
+ * This works with a token-free reverse proxy and returns a full year. The
+ * `state` type is the last state of each day; `mean` is only a fallback.
  */
 export async function fetchStatisticsService(config) {
   const base = getBase(config);
@@ -341,7 +357,7 @@ export async function fetchStatisticsService(config) {
           start_time: start.toISOString(),
           end_time: end.toISOString(),
           period: 'day',
-          types: ['mean']
+          types: ['state', 'mean']
         }),
         cache: 'no-store'
       },
@@ -370,16 +386,73 @@ export async function fetchStatisticsService(config) {
     );
   }
 
-  const unit = await fetchUnit(config, base);
+  const current = await fetchCurrentState(config, base);
+  if (current.value != null && current.t && dayKey(current.t) === dayKey(end)) {
+    // The statistics row for today is based on the last stored sample; the
+    // live state is the most recent measurement, so it wins for today.
+    readings.push({ t: end, value: current.value });
+  }
+
   return buildSeries({
     readings,
     days,
     end,
-    unit,
+    unit: current.unit,
     source: 'homeassistant',
     transport: 'statistics',
     entityId: config.entityId
   });
+}
+
+/**
+ * Combine long-term statistics with recent raw history. Statistics only store
+ * daily summaries for measurement sensors, so the last measurement per day is
+ * unavailable there. Raw history is used for the recorder retention window to
+ * keep recent days accurate; older days fall back to the statistics summary.
+ */
+async function mergeRecentHistory(stats, config) {
+  try {
+    const recent = await fetchHistorySeries({
+      ...config,
+      days: Math.min(config.days || 365, 14)
+    });
+
+    // Drop statistics rows for days that have raw history so the line chart
+    // does not mix a midnight mean with the actual recent measurements.
+    const recentKeys = new Set(recent.readings.map((reading) => dayKey(reading.t)));
+    const recentLatest = new Map();
+    for (const reading of recent.readings) {
+      const key = dayKey(reading.t);
+      const existing = recentLatest.get(key);
+      if (!existing || reading.t > existing.t) recentLatest.set(key, reading);
+    }
+
+    const readings = stats.readings.filter(
+      (reading) => !recentKeys.has(dayKey(reading.t))
+    );
+    readings.push(...recent.readings);
+
+    // Keep the live state reading from the statistics pass when it is newer
+    // than the last raw history reading for the same day.
+    if (stats.latest) {
+      const latestRecent = recentLatest.get(dayKey(stats.latest.t));
+      if (latestRecent && stats.latest.t > latestRecent.t) {
+        readings.push(stats.latest);
+      }
+    }
+
+    return buildSeries({
+      readings,
+      days: stats.days,
+      end: new Date(),
+      unit: stats.unit,
+      source: stats.source,
+      transport: stats.transport,
+      entityId: stats.entityId
+    });
+  } catch (error) {
+    return stats;
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -400,12 +473,17 @@ export async function loadWeightSeries(config = {}) {
 
   const source = config.source || 'auto';
   if (source === 'history') return fetchHistorySeries(config);
-  if (source === 'statistics') return fetchStatisticsService(config);
+  if (source === 'statistics') {
+    const stats = await fetchStatisticsService(config);
+    return await mergeRecentHistory(stats, config);
+  }
 
-  // Auto: prefer long-term statistics, then fall back to raw history.
+  // Auto: prefer long-term statistics, enrich recent days with raw history,
+  // then fall back to raw history if statistics are unavailable.
   let statsError = null;
   try {
-    return await fetchStatisticsService(config);
+    const stats = await fetchStatisticsService(config);
+    return await mergeRecentHistory(stats, config);
   } catch (error) {
     statsError = error;
   }

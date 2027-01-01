@@ -202,6 +202,10 @@ average and high in the header follow the active view's range. Arrow keys move
 the selected day; the strip under the header shows that day's reading and its
 change from the previous reading.
 
+For the recorder retention window (about 10 days by default), the mode uses the
+last raw measurement of each day. Older days use Home Assistant's daily
+statistics, since the raw measurements are no longer retained.
+
 Press `N` to hide absolute weight values. While hidden, the header shows the
 distance below the period maximum instead of the current weight, the
 low/average/high stats are hidden, and chart labels, cell values and tooltips
@@ -262,15 +266,18 @@ There are no mode-specific shortcuts; `K` lists the global shortcuts.
 
 ## Home Assistant Integration
 
-The Weight mode reads **long-term statistics** (daily means) from Home
-Assistant. This matters for a 365-day chart: the recorder keeps raw state
-history for about 10 days by default, while long-term statistics are retained
-indefinitely. The sensor needs a `state_class` such as `measurement` (most
-smart scales have one). If statistics are unavailable, the mode falls back to
-raw history for the recent window.
+The Weight mode reads **long-term statistics** from Home Assistant and enriches
+the recent recorder retention window with raw history, so recent days use the
+last measurement. Older days use the daily statistics summary, since raw
+measurements are no longer retained. This matters for a 365-day chart: the
+recorder keeps raw state history for about 10 days by default, while long-term
+statistics are retained indefinitely. The sensor needs a `state_class` such as
+`measurement` (most smart scales have one). If statistics are unavailable, the
+mode falls back to raw history for the recent window.
 
 Statistics are fetched with the `recorder.get_statistics` service call over
-REST, the same data the Energy dashboard uses.
+REST, the same data the Energy dashboard uses. The daily mean is used only as
+a fallback when the last-state value is unavailable.
 
 All Home Assistant traffic goes through the same-origin `/ha/` reverse proxy.
 nginx injects the access token from the `HA_TOKEN` environment variable, so the
